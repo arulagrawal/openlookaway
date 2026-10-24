@@ -136,6 +136,8 @@ private struct BreaksPane: View {
     @AppStorage(Key.snoozesPerDay) private var snoozes = 3
     @AppStorage(Key.escAction) private var escAction = 0
     @AppStorage(Key.lockOnBreak) private var lockOnBreak = false
+    @AppStorage(Key.exercise) private var exercise = false
+    @AppStorage(Key.exerciseName) private var exerciseName = "pull-ups"
 
     var body: some View {
         Section("General") {
@@ -155,6 +157,12 @@ private struct BreaksPane: View {
                     ForEach([2, 3, 5, 10, 15], id: \.self) { Text("\($0) minutes").tag($0) }
                 }
             }
+        }
+        Section {
+            Toggle("Exercise instead of resting", isOn: $exercise)
+            if exercise { TextField("Exercise", text: $exerciseName, prompt: Text("pull-ups")) }
+        } footer: {
+            Footnote("Breaks turn orange and wait for you to finish your reps. There's no timer; click Done when you're back.")
         }
         Section("Break enforcement") {
             ChoiceCards(selection: $mode, options: [

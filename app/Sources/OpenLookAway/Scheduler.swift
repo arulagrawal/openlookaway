@@ -11,6 +11,8 @@ enum Key {
     static let snoozesPerDay = "snoozesPerDay"
     static let escAction = "escAction"            // 0 skip, 1 snooze 5 min
     static let lockOnBreak = "lockOnBreak"
+    static let exercise = "exercise"              // breaks are reps you do, ended with "Done"
+    static let exerciseName = "exerciseName"
     static let headsUpLead = "headsUpLead"        // seconds before a break, 0 = off
     static let headsUpVisible = "headsUpVisible"  // seconds the card stays up
     static let floatingCountdown = "floatingCountdown"
@@ -34,6 +36,7 @@ enum Key {
     static let defaults: [String: Any] = [
         workMinutes: 20, breakSeconds: 20, longBreakEvery: 3, longBreakMinutes: 5,
         breakMode: 0, snoozesPerDay: 3, escAction: 0, lockOnBreak: false,
+        exercise: false, exerciseName: "pull-ups",
         headsUpLead: 60, headsUpVisible: 8, floatingCountdown: true, alertPosition: 1,
         idleResetMinutes: 5, pauseForCalls: true, pauseForVideo: false, pauseForFullscreen: false,
         blinkMinutes: 0, postureMinutes: 30,
@@ -73,6 +76,8 @@ final class Scheduler {
     private(set) var remaining: Int
     private(set) var breakLength = 0
     private(set) var isLongBreak = false
+    /// An untimed exercise break: `remaining` counts up from 0 and the user ends it with "Done".
+    private(set) var isExercise = false
     private(set) var title = ""
     private(set) var message = ""
     /// Manual pause. `.distantFuture` means "until I resume".
@@ -96,7 +101,7 @@ final class Scheduler {
     var workSeconds: Int { d.integer(forKey: Key.workMinutes) * 60 }
     var snoozesLeft: Int { max(0, d.integer(forKey: Key.snoozesPerDay) - stats.snoozed) }
     var isPaused: Bool { pausedUntil != nil }
-    var breakElapsed: Int { breakLength - remaining }
+    var breakElapsed: Int { isExercise ? remaining : breakLength - remaining }
 
     private init() {
         d.register(defaults: Key.defaults)
@@ -132,6 +137,7 @@ final class Scheduler {
     private func tick() {
         if stats.day != Self.today { stats = DayStats(day: Self.today); save() }
         if phase == .onBreak {
+            if isExercise { remaining += 1; return }
             remaining -= 1
             if remaining <= 0 { endBreak(completed: true) }
             return
@@ -217,8 +223,9 @@ final class Scheduler {
 
     func startBreak() {
         let every = d.integer(forKey: Key.longBreakEvery)
-        isLongBreak = every > 0 && breaksSinceLong + 1 >= every
-        breakLength = isLongBreak ? d.integer(forKey: Key.longBreakMinutes) * 60 : d.integer(forKey: Key.breakSeconds)
+        isExercise = d.bool(forKey: Key.exercise)
+        isLongBreak = !isExercise && every > 0 && breaksSinceLong + 1 >= every
+        breakLength = isExercise ? 0 : isLongBreak ? d.integer(forKey: Key.longBreakMinutes) * 60 : d.integer(forKey: Key.breakSeconds)
         remaining = breakLength
         (title, message) = pickCopy()
         phase = .onBreak
@@ -233,7 +240,7 @@ final class Scheduler {
     func endBreak(completed: Bool) {
         if completed {
             stats.taken += 1
-            stats.takenSeconds += breakLength
+            stats.takenSeconds += isExercise ? remaining : breakLength
             breaksSinceLong = isLongBreak ? 0 : breaksSinceLong + 1
             if d.bool(forKey: Key.soundEnd) { playSound() }
         } else {
@@ -314,7 +321,8 @@ final class Scheduler {
         phase = onBreak ? .onBreak : .working
         breakLength = 20
         self.remaining = remaining
-        (title, message) = Self.copy[0]
+        isExercise = d.bool(forKey: Key.exercise)
+        (title, message) = isExercise ? pickCopy() : Self.copy[0]
         stats = DayStats(day: Self.today, taken: 9, takenSeconds: 180, natural: 3, naturalSeconds: 2460,
                          skipped: 1, snoozed: 1, screenSeconds: 18900, longestStretch: 1920)
     }
@@ -336,6 +344,10 @@ final class Scheduler {
     }
 
     private func pickCopy() -> (String, String) {
+        if isExercise {
+            let name = (d.string(forKey: Key.exerciseName) ?? "").trimmingCharacters(in: .whitespaces)
+            return ("Time for \(name.isEmpty ? "reps" : name)", "Get up and do your reps. Hit Done when you're finished.")
+        }
         if isLongBreak { return ("Time for a longer break", "Stand up, stretch, and walk around for a few minutes.") }
         let (t, m) = Self.copy.randomElement()!
         let custom = (d.string(forKey: Key.customMessages) ?? "")

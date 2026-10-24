@@ -43,6 +43,7 @@ Or run this after dragging it to Applications: `xattr -dr com.apple.quarantine "
 - **A heads-up first.** A card drops in before each break: start now, or push it back 1, 5 or 15 minutes. In the last five seconds a small countdown follows your cursor.
 - **Your rules.** Casual (skip anytime), Balanced (skip after a pause) or Hardcore (no skips), plus a daily snooze budget. Double Esc to skip or snooze, and one click to lock your Mac.
 - **Smart pause.** Waits during calls and meetings, and optionally during video playback or fullscreen apps. Stepping away counts as a natural break.
+- **Exercise breaks.** Swap resting for reps: the break screen turns orange, tells you to do your pull-ups (or anything), and waits until you click Done.
 - **Posture and blink nudges.** Little animated reminders that appear for a few seconds and get out of your way.
 - **Menu bar native.** Countdown in the menu bar; a panel with a progress ring, pause and skip, and Today's Screen Score with break and screen-time stats.
 - **Make it yours.** Break-screen backgrounds (blurred wallpaper, gradient, or your own image), custom messages, and sounds.

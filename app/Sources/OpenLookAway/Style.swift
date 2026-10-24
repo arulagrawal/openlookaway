@@ -4,6 +4,7 @@ import SwiftUI
 extension Color {
     static let brandPink = Color(red: 0.90, green: 0.31, blue: 0.82)
     static let brandOrange = Color(red: 0.97, green: 0.65, blue: 0.27)
+    static let exerciseOrange = Color(red: 0.98, green: 0.45, blue: 0.10)
     static let breakBlue = Color(red: 0.66, green: 0.85, blue: 1.0)
 }
 
@@ -59,13 +60,14 @@ struct Tile: View {
 /// Translucent capsule used on the break screen and the heads-up card.
 struct GlassPill: ButtonStyle {
     var prominent = false
+    var fill = AnyShapeStyle(.brand)
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .semibold))
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
             .background {
-                if prominent { Capsule().fill(.brand) } else { Capsule().fill(.white.opacity(configuration.isPressed ? 0.24 : 0.12)) }
+                if prominent { Capsule().fill(fill) } else { Capsule().fill(.white.opacity(configuration.isPressed ? 0.24 : 0.12)) }
             }
             .foregroundStyle(.white)
             .contentShape(Capsule())

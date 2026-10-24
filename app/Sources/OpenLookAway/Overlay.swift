@@ -127,12 +127,18 @@ struct BreakView: View {
                     .opacity(0.8)
                     .frame(maxWidth: 560)
                 Capsule().fill(.white.opacity(0.3)).frame(width: 60, height: 2).padding(.vertical, 14)
-                Text(clock(s.remaining))
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(Color.breakBlue)
-                    .contentTransition(.numericText(countsDown: true))
-                    .animation(.default, value: s.remaining)
+                if s.isExercise {
+                    Button { s.endBreak(completed: true) } label: { Label("Done", systemImage: "checkmark") }
+                        .buttonStyle(GlassPill(prominent: true, fill: AnyShapeStyle(Color.exerciseOrange)))
+                        .controlSize(.large)
+                } else {
+                    Text(clock(s.remaining))
+                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.breakBlue)
+                        .contentTransition(.numericText(countsDown: true))
+                        .animation(.default, value: s.remaining)
+                }
             }
             .multilineTextAlignment(.center)
             .offset(y: -40)
@@ -151,7 +157,7 @@ struct BreakView: View {
                                 } else {
                                     Image(systemName: "chevron.forward.2")
                                 }
-                                Text("Skip Break")
+                                Text(s.isExercise ? "Skip" : "Skip Break")
                             }
                         }
                         .disabled(!Self.canSkip(s))
@@ -168,7 +174,7 @@ struct BreakView: View {
                             Text("Esc").font(.system(size: 10, weight: .semibold))
                                 .padding(.horizontal, 5).padding(.vertical, 1)
                                 .background(RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.4)))
-                            Text(UserDefaults.standard.integer(forKey: Key.escAction) == 1 ? "twice to snooze 5 minutes" : "twice to skip the break")
+                            Text(UserDefaults.standard.integer(forKey: Key.escAction) == 1 ? "twice to snooze 5 minutes" : "twice to skip")
                         }
                     }
                 }
@@ -186,12 +192,14 @@ struct BreakView: View {
         if let backdrop {
             Image(nsImage: backdrop).resizable().aspectRatio(contentMode: .fill).ignoresSafeArea()
             Color.black.opacity(0.32).ignoresSafeArea()
+            if s.isExercise { Color.exerciseOrange.opacity(0.55).ignoresSafeArea() }
         } else {
             ZStack {
                 Blur()
                 LinearGradient(colors: [Color(red: 0.16, green: 0.10, blue: 0.45), Color(red: 0.55, green: 0.18, blue: 0.55), Color(red: 0.95, green: 0.55, blue: 0.35)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                     .opacity(0.85)
+                if s.isExercise { Color.exerciseOrange.opacity(0.55) }
             }
             .ignoresSafeArea()
         }
