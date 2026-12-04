@@ -3,9 +3,8 @@ import SwiftUI
 
 @main
 struct OpenLookAwayApp: App {
-    @State private var s = Scheduler.shared
-    @State private var updater = Updater.shared
-    @AppStorage(Key.showTimerInMenuBar) private var showTimer = true
+    @NSApplicationDelegateAdaptor(StatusItemController.self) private var status
+    @Environment(\.openSettings) private var openSettings
 
     init() {
         Snapshots.runIfRequested()
@@ -20,22 +19,67 @@ struct OpenLookAwayApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra {
-            MenuPanel(s: s, updater: updater)
-        } label: {
-            Image(nsImage: MenuBarIcon.image(text: label))
-        }
-        .menuBarExtraStyle(.window)
+        let _ = status.showSettings = { openSettings() }
+        Settings { SettingsView() }
+            .windowResizability(.contentSize)
+    }
+}
 
-        Window("OpenLookAway Settings", id: "settings") {
-            SettingsView()
+@MainActor
+final class StatusItemController: NSObject, NSApplicationDelegate {
+    var showSettings: () -> Void = {}
+    private var item: NSStatusItem?
+    private let popover = NSPopover()
+    private let s = Scheduler.shared
+    private var lastLabel: String?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        self.item = item
+        let identifier = "com.yoelgal.openlookaway.breakTimer"
+        item.autosaveName = identifier
+        guard let button = item.button else { return }
+        button.setAccessibilityIdentifier(identifier)
+        button.setAccessibilityLabel("OpenLookAway")
+        button.title = ""
+        button.imagePosition = .imageOnly
+        button.target = self
+        button.action = #selector(togglePanel)
+        button.image = MenuBarIcon.image(text: nil)
+        refresh()
+        NotificationCenter.default.addObserver(self, selector: #selector(updateImage),
+            name: UserDefaults.didChangeNotification, object: nil)
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: MenuPanel(s: s, updater: .shared,
+            closePanel: { [weak self] in self?.popover.performClose(nil) },
+            showSettings: { [weak self] in self?.showSettings() }))
+    }
+
+    private func refresh() {
+        withObservationTracking {
+            updateImage()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.refresh() }
         }
-        .windowResizability(.contentSize)
-        .windowStyle(.hiddenTitleBar)
+    }
+
+    @objc private func updateImage() {
+        let text = label
+        guard text != lastLabel else { return }
+        lastLabel = text
+        item?.button?.image = MenuBarIcon.image(text: text)
+        item?.button?.setAccessibilityValue(text)
+    }
+
+    @objc private func togglePanel() {
+        guard let button = item?.button else { return }
+        if popover.isShown { popover.performClose(nil) }
+        else { popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY) }
     }
 
     /// "20m" normally, "0:45" in the last minute, nil when hidden.
     private var label: String? {
+        let showTimer = UserDefaults.standard.bool(forKey: Key.showTimerInMenuBar)
         if s.isPaused || s.autoPauseReason != nil { return showTimer ? "Paused" : nil }
         guard showTimer, s.phase == .working else { return nil }
         return s.remaining >= 60 ? "\(Int((Double(s.remaining) / 60).rounded(.up)))m" : "0:\(String(format: "%02d", max(s.remaining, 0)))"

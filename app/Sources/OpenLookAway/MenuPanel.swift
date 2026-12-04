@@ -4,8 +4,9 @@ import SwiftUI
 struct MenuPanel: View {
     let s: Scheduler
     let updater: Updater
-    @State var tab = 0
-    @Environment(\.openWindow) private var openWindow
+    @ViewState var tab = 0
+    var closePanel: () -> Void = {}
+    var showSettings: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 16) {
@@ -21,7 +22,7 @@ struct MenuPanel: View {
                     Spacer()
                     Button {
                         closePanel()
-                        openWindow(id: "settings")
+                        showSettings()
                         NSApp.activate(ignoringOtherApps: true)
                     } label: { Image(systemName: "gearshape.fill").font(.system(size: 14)) }
                     .buttonStyle(.plain)
@@ -124,10 +125,7 @@ struct MenuPanel: View {
         return Double(max(s.remaining, 0)) / Double(s.workSeconds)
     }
 
-    /// MenuBarExtra has no dismiss API; close its window directly.
-    private func closePanel() {
-        NSApp.windows.first { $0.className.contains("MenuBarExtra") && $0.isVisible }?.close()
-    }
+
 }
 
 private struct Secondary: ButtonStyle {
