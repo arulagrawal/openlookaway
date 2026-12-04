@@ -27,6 +27,14 @@ enum Key {
     static let soundEnd = "soundEnd"
     static let soundName = "soundName"
     static let volume = "volume"
+    static let showBreakClock = "showBreakClock"
+    static let windowBlur = "windowBlur"
+    static let backgroundOpacity = "backgroundOpacity"
+    static let wallpaperAlgorithm = "wallpaperAlgorithm"
+    static let customAlgorithm = "customAlgorithm"
+    static let customRadius = "customRadius"
+    static let wallpaperSigma = "wallpaperSigma"
+    static let showWindowsBehindBreak = "showWindowsBehindBreak"
     static let background = "background"          // 0 blurred wallpaper, 1 gradient, 2 custom image
     static let customImage = "customImage"
     static let customMessages = "customMessages"
@@ -41,6 +49,7 @@ enum Key {
         idleResetMinutes: 5, pauseForCalls: true, pauseForVideo: false, pauseForFullscreen: false,
         blinkMinutes: 0, postureMinutes: 30,
         soundStart: false, soundEnd: true, soundName: "Glass", volume: 0.7,
+        showBreakClock: true, showWindowsBehindBreak: true, windowBlur: 0.65, backgroundOpacity: 0.20, wallpaperSigma: 60.0,
         background: 0, customImage: "", customMessages: "", showTimerInMenuBar: true,
         // Dictation apps keep the mic warm; they aren't calls.
         ignoredMicApps: ["com.kitlangton.Hex", "com.superduper.superwhisper", "com.electron.wispr-flow",
@@ -101,7 +110,9 @@ final class Scheduler {
     var workSeconds: Int { d.integer(forKey: Key.workMinutes) * 60 }
     var snoozesLeft: Int { max(0, d.integer(forKey: Key.snoozesPerDay) - stats.snoozed) }
     var isPaused: Bool { pausedUntil != nil }
-    var breakElapsed: Int { isExercise ? remaining : breakLength - remaining }
+    private var finalBreakTime = 0
+    var displayedBreakTime: Int { phase == .onBreak ? remaining : finalBreakTime }
+    var breakElapsed: Int { isExercise ? displayedBreakTime : breakLength - displayedBreakTime }
 
     private init() {
         d.register(defaults: Key.defaults)
@@ -247,10 +258,14 @@ final class Scheduler {
             stats.skipped += 1
         }
         save()
-        phase = .working
-        Overlay.hide()
+        leaveBreak()
         restart()
-        previousApp?.activate()
+    }
+
+    private func leaveBreak() {
+        finalBreakTime = max(0, remaining)
+        phase = .working
+        Overlay.hide(returningTo: previousApp)
     }
 
     /// Push the upcoming (or current) break back. Uses one of today's snoozes.
@@ -259,9 +274,7 @@ final class Scheduler {
         stats.snoozed += 1
         save()
         if phase == .onBreak {
-            phase = .working
-            Overlay.hide()
-            previousApp?.activate()
+            leaveBreak()
         }
         HUD.hideAlerts()
         remaining = minutes * 60

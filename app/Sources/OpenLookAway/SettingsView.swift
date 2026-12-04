@@ -38,7 +38,7 @@ enum Pane: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
-    @State var pane: Pane = .breaks
+    @ViewState var pane: Pane = .breaks
 
     var body: some View {
         HStack(spacing: 0) {
@@ -109,7 +109,7 @@ struct SettingsView: View {
 
 private struct GeneralPane: View {
     @AppStorage(Key.showTimerInMenuBar) private var showTimer = true
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @ViewState private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         Section {
@@ -203,7 +203,7 @@ private struct SmartPausePane: View {
     @AppStorage(Key.pauseForVideo) private var video = false
     @AppStorage(Key.pauseForFullscreen) private var fullscreen = false
     @AppStorage(Key.idleResetMinutes) private var idleReset = 5
-    @State private var ignored = UserDefaults.standard.stringArray(forKey: Key.ignoredMicApps) ?? []
+    @ViewState private var ignored = UserDefaults.standard.stringArray(forKey: Key.ignoredMicApps) ?? []
 
     var body: some View {
         Section {
@@ -351,20 +351,30 @@ private struct SoundsPane: View {
 }
 
 private struct BreakScreenPane: View {
+    @AppStorage(Key.windowBlur) private var windowBlur = 0.65
+    @AppStorage(Key.backgroundOpacity) private var backgroundOpacity = 0.20
+    @AppStorage(Key.customRadius) private var customRadius = 0.0
+    @AppStorage(Key.wallpaperAlgorithm) private var wallpaperAlgorithm = ImageBlur.gaussian
+    @AppStorage(Key.customAlgorithm) private var customAlgorithm = ImageBlur.gaussian
+    @AppStorage(Key.wallpaperSigma) private var wallpaperSigma = 60.0
+    @AppStorage(Key.showBreakClock) private var showClock = true
+    @AppStorage(Key.showWindowsBehindBreak) private var showWindows = true
     @AppStorage(Key.background) private var background = 0
     @AppStorage(Key.customImage) private var customImage = ""
     @AppStorage(Key.customMessages) private var stored = ""
-    @State private var messages: [String] = []
-    @State private var selected: Int?
+    @ViewState private var messages: [String] = []
+    @ViewState private var selected: Int?
 
     var body: some View {
         Section("Background") {
             ChoiceCards(selection: $background, options: [
-                .init(tag: 0, title: "Blurred wallpaper", subtitle: nil, preview: AnyView(WallpaperPreview())),
+                .init(tag: 0, title: "Blurred wallpaper", subtitle: nil, preview: AnyView(ImageBlurPreview(url: NSScreen.main.flatMap { NSWorkspace.shared.desktopImageURL(for: $0) } ?? Backdrop.bundled,
+                    settings: ImageSettings(algorithm: wallpaperAlgorithm, radius: wallpaperSigma, wallpaper: true)))),
                 .init(tag: 1, title: "Gradient", subtitle: nil, preview: AnyView(
                     LinearGradient(colors: [Color(red: 0.16, green: 0.10, blue: 0.45), Color(red: 0.55, green: 0.18, blue: 0.55), Color(red: 0.95, green: 0.55, blue: 0.35)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing))),
-                .init(tag: 2, title: "Custom image", subtitle: nil, preview: AnyView(CustomImagePreview(path: customImage))),
+                .init(tag: 2, title: "Custom image", subtitle: nil, preview: AnyView(ImageBlurPreview(url: customImage.isEmpty ? nil : URL(fileURLWithPath: customImage),
+                    settings: ImageSettings(algorithm: customAlgorithm, radius: customRadius, wallpaper: false)))),
             ])
             .onChange(of: background) { _, new in if new == 2 && customImage.isEmpty { pickImage() } }
             if background == 2 {
@@ -372,7 +382,25 @@ private struct BreakScreenPane: View {
                     Button(customImage.isEmpty ? "Choose…" : URL(fileURLWithPath: customImage).lastPathComponent) { pickImage() }
                 }
             }
+            if background != 1 {
+                Picker("Image blur algorithm", selection: background == 0 ? $wallpaperAlgorithm : $customAlgorithm) {
+                    ForEach(ImageBlur.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                BlurRadiusControl(radius: background == 0 ? $wallpaperSigma : $customRadius)
+                    .id(background)
+                Text("Image blur affects the wallpaper or custom image. Window blur strength controls the live windows behind it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Toggle("Show windows behind the break", isOn: $showWindows)
+            if showWindows {
+                appearanceSlider("Window blur strength", value: $windowBlur, range: 0...1, step: 0.05,
+                                 readout: windowBlur.formatted(.percent.precision(.fractionLength(0))))
+                appearanceSlider("Background opacity", value: $backgroundOpacity, range: 0...1, step: 0.05,
+                                 readout: backgroundOpacity.formatted(.percent.precision(.fractionLength(0))))
+            }
+            Toggle("Show clock on break screen", isOn: $showClock)
         }
+        AppearanceProfiles()
         Section {
             List(selection: $selected) {
                 ForEach(messages.indices, id: \.self) { i in
@@ -401,6 +429,17 @@ private struct BreakScreenPane: View {
         }
     }
 
+    private func appearanceSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
+                                  step: Double, readout: String) -> some View {
+        LabeledContent(title) {
+            Slider(value: value, in: range, step: step)
+                .accessibilityLabel(title)
+                .accessibilityValue(readout)
+                .frame(width: 150)
+            Text(readout).monospacedDigit().frame(width: 56, alignment: .trailing)
+        }
+    }
+
     private func save() {
         stored = messages.joined(separator: "\n")
     }
@@ -412,26 +451,103 @@ private struct BreakScreenPane: View {
     }
 }
 
-private struct WallpaperPreview: View {
+private struct AppearanceProfiles: View {
+    @Environment(\.colorScheme) private var systemScheme
+    @ViewState private var editingDark: Bool?
+
     var body: some View {
-        if let screen = NSScreen.main, let url = NSWorkspace.shared.desktopImageURL(for: screen), let img = NSImage(contentsOf: url) {
-            Image(nsImage: img).resizable().aspectRatio(contentMode: .fill).blur(radius: 6)
-        } else {
-            LinearGradient(colors: [.indigo, .cyan], startPoint: .top, endPoint: .bottom)
+        Section("Break appearance") {
+            let dark = editingDark ?? (systemScheme == .dark)
+            Picker("Edit appearance", selection: Binding(get: { dark }, set: { editingDark = $0 })) {
+                Text("Light").tag(false)
+                Text("Dark").tag(true)
+            }
+            .pickerStyle(.segmented)
+            ProfileSliders(dark: dark).id(dark)
+            Text("Breaks automatically use the current macOS appearance.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
 
-private struct CustomImagePreview: View {
-    let path: String
+private struct ProfileSliders: View {
+    private var profile: BreakAppearance
+
+    init(dark: Bool) { profile = BreakAppearance(dark: dark) }
+
     var body: some View {
-        if !path.isEmpty, let img = NSImage(contentsOfFile: path) {
-            Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
-        } else {
-            ZStack {
-                RoundedRectangle(cornerRadius: 6).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])).foregroundStyle(.secondary)
-                Image(systemName: "photo.badge.plus").font(.title3).foregroundStyle(.secondary)
+        row("Saturation", profile.$saturation, 0...2)
+        row("Brightness", profile.$brightness, -1...1)
+        row("Black overlay", profile.$overlay, 0...1)
+    }
+
+    private func row(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
+        LabeledContent(title) {
+            HStack {
+                Slider(value: value, in: range).accessibilityLabel(title)
+                Text(value.wrappedValue.formatted(.percent.precision(.fractionLength(0))))
+                    .monospacedDigit().frame(width: 50, alignment: .trailing)
+            }.frame(width: 220)
+        }
+    }
+}
+
+private struct BlurRadiusControl: View {
+    @Binding var radius: Double
+    @ViewState private var draft = ""
+    @FocusState private var editing: Bool
+    private var formatted: String { radius.formatted(.number.precision(.fractionLength(0...6))) }
+
+    var body: some View {
+        LabeledContent("Blur radius") {
+            HStack {
+                Slider(value: $radius, in: 0...120)
+                    .accessibilityLabel("Image blur radius").frame(width: 135)
+                TextField("Image blur radius", text: $draft)
+                    .labelsHidden().textFieldStyle(.roundedBorder)
+                    .focused($editing).onSubmit { commit() }
+                    .multilineTextAlignment(.trailing).frame(width: 60)
+                Text("px").foregroundStyle(.secondary).fixedSize()
             }
+        }
+        .onAppear { draft = formatted }
+        .onChange(of: radius) { draft = formatted }
+        .onChange(of: editing) { if !editing { commit() } }
+    }
+
+    private func commit() {
+        let separator = Locale.current.decimalSeparator ?? "."
+        let number = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: separator, with: ".")
+        if let value = Double(number), value.isFinite {
+            radius = min(120, max(0, value))
+        }
+        draft = formatted
+    }
+}
+
+private struct ImageBlurPreview: View {
+    let url: URL?
+    let settings: ImageSettings
+    @ViewState private var image: NSImage?
+    private struct Request: Hashable { let url: URL?; let settings: ImageSettings }
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                Image(systemName: "photo").foregroundStyle(.secondary)
+            }
+        }
+        .task(id: Request(url: url, settings: settings)) {
+            guard let url else { image = nil; return }
+            do { try await Task.sleep(for: .milliseconds(45)) } catch { return }
+            let result = await Task.detached(priority: .userInitiated) { () -> NSImage? in
+                if let preview = Backdrop.render(url, settings, limit: 384) { return preview }
+                return settings.wallpaper ? Backdrop.bundled.flatMap { Backdrop.render($0, settings, limit: 384) } : nil
+            }.value
+            if !Task.isCancelled { image = result }
         }
     }
 }

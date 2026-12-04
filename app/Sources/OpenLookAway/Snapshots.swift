@@ -22,7 +22,7 @@ enum Snapshots {
         let wall = wallpaper.map { Image(nsImage: $0).resizable().aspectRatio(contentMode: .fill).frame(maxWidth: .infinity, maxHeight: .infinity).clipped() }
 
         s.stage(remaining: 17, onBreak: true)
-        let blurred = Bundle.main.url(forResource: "wall-blue", withExtension: "jpg").flatMap { Backdrop.blurred($0, radius: 60) }
+        let blurred = Bundle.main.url(forResource: "wall-blue", withExtension: "jpg").flatMap { Backdrop.render($0, .saved(wallpaper: true), limit: 1440) }
         save(BreakView(s: s, backdrop: blurred), size: CGSize(width: 1440, height: 900), to: dir, "break")
 
         s.stage(remaining: 33)

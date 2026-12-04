@@ -3,6 +3,7 @@ import CoreImage
 import SwiftUI
 
 private final class KeyWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     override var canBecomeKey: Bool { true }
 }
 
@@ -10,27 +11,36 @@ private final class KeyWindow: NSWindow {
 @MainActor
 enum Overlay {
     private static var windows: [NSWindow] = []
+    private static var screenObserver: NSObjectProtocol?
+    private static var previousPresentation: NSApplication.PresentationOptions?
     private static var escMonitor: Any?
     private static var lastEsc = Date.distantPast
 
+    private static var transition = 0
+
     static func show(_ s: Scheduler) {
-        hide()
-        for screen in NSScreen.screens {
-            let w = KeyWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
-            w.level = .screenSaver
-            w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-            w.isOpaque = false
-            w.backgroundColor = .clear
-            w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: BreakView(s: s, backdrop: Backdrop.image(for: screen)))
-            w.setFrame(screen.frame, display: true)
-            w.alphaValue = 0
-            w.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { $0.duration = 0.6; w.animator().alphaValue = 1 }
-            windows.append(w)
+        transition += 1
+        removeObservers()
+        windows.forEach { $0.orderOut(nil) }
+        windows = []
+        if previousPresentation == nil { previousPresentation = NSApp.presentationOptions }
+        var options: NSApplication.PresentationOptions = [.hideMenuBar, .hideDock]
+        if UserDefaults.standard.integer(forKey: Key.breakMode) == 2 {
+            options.insert(.disableProcessSwitching)
         }
+        NSApp.presentationOptions = options
         NSApp.activate(ignoringOtherApps: true)
-        windows.first?.makeKey()
+        presentWindows(s, fadeIn: true)
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                let old = windows
+                windows = []
+                presentWindows(s, fadeIn: false)
+                old.forEach { $0.orderOut(nil) }
+            }
+        }
         escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
             guard e.keyCode == 53 else { return e }
             if Date.now.timeIntervalSince(lastEsc) < 1 { doubleEscape(s) } else { lastEsc = .now }
@@ -38,14 +48,58 @@ enum Overlay {
         }
     }
 
-    static func hide() {
+    private static func presentWindows(_ s: Scheduler, fadeIn: Bool) {
+        var added: [NSWindow] = []
+        for screen in NSScreen.screens {
+            let w = KeyWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            w.level = .screenSaver
+            w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            w.isOpaque = false
+            w.backgroundColor = .clear
+            w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: BreakView(s: s, backdrop: Backdrop.image(for: screen), topInset: screen.safeAreaInsets.top))
+            w.setFrame(screen.frame, display: true)
+            w.hasShadow = false
+            w.alphaValue = fadeIn ? 0 : 1
+            w.orderFrontRegardless()
+            added.append(w)
+        }
+        windows.append(contentsOf: added)
+        windows.first?.makeKey()
+        guard fadeIn else { return }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.5
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            added.forEach { $0.animator().alphaValue = 1 }
+        }
+    }
+
+    private static func removeObservers() {
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        screenObserver = nil
+        lastEsc = .distantPast
         if let m = escMonitor { NSEvent.removeMonitor(m); escMonitor = nil }
+    }
+
+    static func hide(returningTo app: NSRunningApplication?) {
+        removeObservers()
         let old = windows
-        windows = []
+        let currentTransition = transition
+        old.forEach { $0.ignoresMouseEvents = true }
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.5
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             old.forEach { $0.animator().alphaValue = 0 }
-        }, completionHandler: { old.forEach { $0.orderOut(nil) } })
+        }, completionHandler: {
+            Task { @MainActor in
+                old.forEach { $0.orderOut(nil) }
+                guard transition == currentTransition else { return }
+                windows = []
+                if let previousPresentation { NSApp.presentationOptions = previousPresentation }
+                previousPresentation = nil
+                app?.activate()
+            }
+        })
     }
 
     private static func doubleEscape(_ s: Scheduler) {
@@ -56,46 +110,93 @@ enum Overlay {
 }
 
 /// Break background: the user's wallpaper blurred, a gradient, or their own image.
-@MainActor
-enum Backdrop {
-    private static var cache: [String: NSImage] = [:]
+enum ImageBlur: String, CaseIterable {
+    case gaussian = "Gaussian"
+    case dualKawase = "Dual Kawase"
+}
 
-    static func image(for screen: NSScreen) -> NSImage? {
+struct ImageSettings: Hashable {
+    let algorithm: ImageBlur
+    let radius: Double
+    let wallpaper: Bool
+
+    static func saved(wallpaper: Bool) -> Self {
         let d = UserDefaults.standard
+        let algorithm = d.string(forKey: wallpaper ? Key.wallpaperAlgorithm : Key.customAlgorithm) ?? ""
+        return Self(algorithm: ImageBlur(rawValue: algorithm) ?? .gaussian,
+                    radius: d.double(forKey: wallpaper ? Key.wallpaperSigma : Key.customRadius), wallpaper: wallpaper)
+    }
+}
+
+enum Backdrop {
+    private static let lock = NSLock()
+    private static let context = CIContext()
+    private static let kawase = DualKawase()
+    private static let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.totalCostLimit = 96 * 1024 * 1024
+        return cache
+    }()
+    static var bundled: URL? { Bundle.main.url(forResource: "wall-blue", withExtension: "jpg") }
+
+    @MainActor static func image(for screen: NSScreen) -> NSImage? {
+        let d = UserDefaults.standard
+        let limit = Int(max(screen.frame.width, screen.frame.height) * screen.backingScaleFactor)
         switch d.integer(forKey: Key.background) {
         case 1: return nil
         case 2:
-            let path = d.string(forKey: Key.customImage) ?? ""
-            if !path.isEmpty, let img = blurred(URL(fileURLWithPath: path), radius: 0) { return img }
+            if let path = d.string(forKey: Key.customImage), !path.isEmpty,
+               let img = render(URL(fileURLWithPath: path), .saved(wallpaper: false), limit: limit) { return img }
             fallthrough
         default:
-            if let url = NSWorkspace.shared.desktopImageURL(for: screen), let img = blurred(url, radius: 60) { return img }
-            return Bundle.main.url(forResource: "wall-blue", withExtension: "jpg").flatMap { blurred($0, radius: 60) }
+            for url in [NSWorkspace.shared.desktopImageURL(for: screen), bundled].compactMap({ $0 }) {
+                if let img = render(url, .saved(wallpaper: true), limit: limit) { return img }
+            }
+            return nil
         }
     }
 
-    static func blurred(_ url: URL, radius: Double) -> NSImage? {
-        let key = "\(url.path)#\(radius)"
-        if let hit = cache[key] { return hit }
-        guard var ci = CIImage(contentsOf: url) else { return nil }
-        // Blur a small copy: faster and just as smooth.
-        let scale = min(1, 1280 / ci.extent.width)
-        ci = ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        let extent = ci.extent
+    static func render(_ url: URL, _ settings: ImageSettings, limit: Int) -> NSImage? {
+        lock.lock()
+        defer { lock.unlock() }
+        let revision = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        let key = "\(url.path)|\(revision?.timeIntervalSince1970 ?? 0)|\(settings)|\(limit)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let source = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return nil }
+        let scale = min(1, CGFloat(limit) / max(source.extent.width, source.extent.height))
+        let extent = CGRect(x: 0, y: 0, width: max(1, (source.extent.width * scale).rounded()),
+                            height: max(1, (source.extent.height * scale).rounded()))
+        var image = source.transformed(by: CGAffineTransform(scaleX: extent.width/source.extent.width,
+                                                              y: extent.height/source.extent.height)).cropped(to: extent)
+        let radius = min(120, max(0, settings.radius)) * scale
+        var renderer = context
         if radius > 0 {
-            ci = ci.clampedToExtent().applyingGaussianBlur(sigma: radius * scale * 2).cropped(to: extent)
-                .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.5, kCIInputBrightnessKey: -0.08])
+            if settings.algorithm == .dualKawase, let kawase, let filtered = kawase.filter(image, radius: radius) {
+                image = filtered
+                renderer = kawase.context
+            } else {
+                image = image.clampedToExtent().applyingGaussianBlur(sigma: radius).cropped(to: extent)
+            }
+
         }
-        guard let cg = CIContext().createCGImage(ci, from: extent) else { return nil }
-        let img = NSImage(cgImage: cg, size: extent.size)
-        cache[key] = img
-        return img
+        guard let cg = renderer.createCGImage(image, from: extent, format: .RGBA8,
+                                              colorSpace: source.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                              deferred: false) else { return nil }
+        let result = NSImage(cgImage: cg, size: extent.size)
+        cache.setObject(result, forKey: key, cost: cg.bytesPerRow * cg.height)
+        return result
     }
 }
 
 struct BreakView: View {
+    @Environment(\.colorScheme) private var systemScheme
     let s: Scheduler
     let backdrop: NSImage?
+    var topInset: CGFloat = 0
+    @AppStorage(Key.showBreakClock) private var showClock = true
+    @AppStorage(Key.showWindowsBehindBreak) private var showWindows = true
+    @AppStorage(Key.windowBlur) private var windowBlur = 0.65
+    @AppStorage(Key.backgroundOpacity) private var backgroundOpacity = 0.20
     @AppStorage(Key.breakMode) private var mode = 0
 
     static let balancedDelay = 5
@@ -110,14 +211,15 @@ struct BreakView: View {
 
     var body: some View {
         ZStack {
-            background
-            TimelineView(.everyMinute) { ctx in
-                Label(ctx.date.formatted(date: .omitted, time: .shortened), systemImage: "clock")
-                    .font(.system(size: 13, weight: .medium))
-                    .opacity(0.7)
+            if showClock {
+                TimelineView(.everyMinute) { ctx in
+                    Label(ctx.date.formatted(date: .omitted, time: .shortened), systemImage: "clock")
+                        .font(.system(size: 13, weight: .medium))
+                        .opacity(0.7)
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, max(36, topInset + 12))
             }
-            .frame(maxHeight: .infinity, alignment: .top)
-            .padding(.top, 36)
 
             VStack(spacing: 14) {
                 Text(s.title)
@@ -132,12 +234,12 @@ struct BreakView: View {
                         .buttonStyle(GlassPill(prominent: true, fill: AnyShapeStyle(Color.exerciseOrange)))
                         .controlSize(.large)
                 } else {
-                    Text(clock(s.remaining))
+                    Text(clock(s.displayedBreakTime))
                         .font(.system(size: 34, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(Color.breakBlue)
                         .contentTransition(.numericText(countsDown: true))
-                        .animation(.default, value: s.remaining)
+                        .animation(.default, value: s.displayedBreakTime)
                 }
             }
             .multilineTextAlignment(.center)
@@ -184,24 +286,36 @@ struct BreakView: View {
             .frame(maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, 64)
         }
-        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .shadow(color: .black.opacity(0.65), radius: 3, y: 1)
         .environment(\.colorScheme, .dark)
+        .background { background.modifier(BreakBackdropStyle(dark: systemScheme == .dark)) }
+        .ignoresSafeArea()
+        .foregroundStyle(.white)
     }
 
     @ViewBuilder private var background: some View {
-        if let backdrop {
-            Image(nsImage: backdrop).resizable().aspectRatio(contentMode: .fill).ignoresSafeArea()
-            Color.black.opacity(0.32).ignoresSafeArea()
-            if s.isExercise { Color.exerciseOrange.opacity(0.55).ignoresSafeArea() }
-        } else {
+        GeometryReader { geometry in
             ZStack {
-                Blur()
-                LinearGradient(colors: [Color(red: 0.16, green: 0.10, blue: 0.45), Color(red: 0.55, green: 0.18, blue: 0.55), Color(red: 0.95, green: 0.55, blue: 0.35)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .opacity(0.85)
+                if showWindows {
+                    if windowBlur > 0 { Blur().opacity(windowBlur) }
+                } else {
+                    Color.black
+                }
+                Group {
+                    if let backdrop {
+                        Image(nsImage: backdrop).resizable().scaledToFill()
+                    } else {
+                        LinearGradient(colors: [Color(red: 0.16, green: 0.10, blue: 0.45), Color(red: 0.55, green: 0.18, blue: 0.55), Color(red: 0.95, green: 0.55, blue: 0.35)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                    }
+                }
+                .opacity(showWindows ? backgroundOpacity : 1)
+
                 if s.isExercise { Color.exerciseOrange.opacity(0.55) }
             }
-            .ignoresSafeArea()
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
         }
     }
 }
