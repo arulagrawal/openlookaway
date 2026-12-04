@@ -196,9 +196,9 @@ struct FollowerPill: View {
 /// Posture: the ball pops in, stretches into a pill while an arrow rises. Blink: the face squeezes, then relaxes.
 struct NudgeView: View {
     let kind: HUD.Nudge
-    @State private var shown = false
-    @State private var stretched = false
-    @State private var relaxed = false
+    @ViewState private var shown = false
+    @ViewState private var stretched = false
+    @ViewState private var relaxed = false
 
     var body: some View {
         ZStack {

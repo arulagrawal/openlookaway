@@ -108,3 +108,8 @@ enum MenuBarIcon {
         return img
     }
 }
+
+/// SwiftUI's `State` property wrapper, named so the compiler never picks the
+/// `@State` macro newer SDKs declare. That macro's plugin ships only with Xcode,
+/// so the Command Line Tools can't expand it.
+typealias ViewState = SwiftUI.State
