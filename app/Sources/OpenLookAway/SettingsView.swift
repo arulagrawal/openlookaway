@@ -177,8 +177,6 @@ private struct SmartPausePane: View {
     @AppStorage(Key.ignoreBrowserVideo) private var ignoreBrowser = false
     @AppStorage(Key.pauseForFullscreen) private var fullscreen = false
     @AppStorage(Key.idleResetMinutes) private var idleReset = 5
-    @ViewState private var ignored = UserDefaults.standard.stringArray(forKey: Key.ignoredMicApps) ?? []
-    @ViewState private var keepAwakeApps = UserDefaults.standard.stringArray(forKey: Key.ignoredVideoApps) ?? []
 
     var body: some View {
         Section {
@@ -192,39 +190,11 @@ private struct SmartPausePane: View {
         } footer: {
             Footnote("Calls are detected when any app is using your microphone. Video playback is detected when an app keeps your display awake; the timer keeps counting and an overdue break starts as soon as the video stops. Leave out web browsers to still get breaks while watching YouTube.")
         }
-        if ignored.contains(where: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }) {
-            Section {
-                ForEach(ignored.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }, id: \.self) { id in
-                    HStack {
-                        Text(NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?.deletingPathExtension().lastPathComponent ?? id)
-                        Spacer()
-                        Button("Remove") {
-                            ignored.removeAll { $0 == id }
-                            UserDefaults.standard.set(ignored, forKey: Key.ignoredMicApps)
-                        }
-                    }
-                }
-            } header: {
-                Text("Apps that never pause breaks")
-            } footer: {
-                Footnote("Dictation apps keep the microphone open all the time. Use \"Ignore\" in the menu bar panel to add one here.")
-            }
-        }
+        AppListSection(key: Key.ignoredMicApps, title: "Apps that never pause breaks",
+                       footer: "Dictation apps keep the microphone open all the time. Add them here, or use \"Ignore\" in the menu bar panel while one is pausing breaks.")
         if video {
-            Section {
-                ForEach(keepAwakeApps, id: \.self) { id in
-                    HStack {
-                        Text(appName(id))
-                        Spacer()
-                        Button("Remove") { setKeepAwakeApps(keepAwakeApps.filter { $0 != id }) }
-                    }
-                }
-                Button("Add App…", action: addKeepAwakeApp)
-            } header: {
-                Text("Apps that aren't video")
-            } footer: {
-                Footnote("Keep-awake apps hold the display on without playing anything. Add them here so they don't hold breaks back or hide that you've stepped away.")
-            }
+            AppListSection(key: Key.ignoredVideoApps, title: "Apps that aren't video",
+                           footer: "Keep-awake apps hold the display on without playing anything. Add them here so they don't hold breaks back or hide that you've stepped away.")
         }
         Section {
             Picker("Count it as a break after", selection: $idleReset) {
@@ -236,23 +206,62 @@ private struct SmartPausePane: View {
             Footnote("Step away from your Mac or put it to sleep and the timer starts fresh when you're back.")
         }
     }
+}
 
-    private func appName(_ id: String) -> String {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?.deletingPathExtension().lastPathComponent ?? id
+/// A list of apps stored as bundle IDs under `key`, each shown with its icon,
+/// plus an Add App button that opens a picker in /Applications.
+/// Apps that aren't installed stay in the list but aren't shown.
+private struct AppListSection: View {
+    let key: String
+    let title: String
+    let footer: String
+    @ViewState private var ids: [String] = []
+
+    var body: some View {
+        Section {
+            ForEach(ids.compactMap(Self.app), id: \.id) { app in
+                HStack(spacing: 10) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path))
+                        .resizable().frame(width: 24, height: 24)
+                    Text(app.name)
+                    Spacer()
+                    Button("Remove") { save(ids.filter { $0 != app.id }) }
+                }
+            }
+            Button("Add App…", action: add)
+        } header: {
+            Text(title)
+        } footer: {
+            Footnote(footer)
+        }
+        .onAppear(perform: load)
+        // The menu bar panel's "Ignore" button adds apps while Settings is open.
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in load() }
     }
 
-    private func setKeepAwakeApps(_ ids: [String]) {
-        keepAwakeApps = ids
-        UserDefaults.standard.set(ids, forKey: Key.ignoredVideoApps)
+    private static func app(_ id: String) -> (id: String, url: URL, name: String)? {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
+        return (id, url, FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""))
     }
 
-    private func addKeepAwakeApp() {
+    private func load() {
+        let stored = UserDefaults.standard.stringArray(forKey: key) ?? []
+        if stored != ids { ids = stored }
+    }
+
+    private func save(_ new: [String]) {
+        ids = new
+        UserDefaults.standard.set(new, forKey: key)
+    }
+
+    private func add() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.prompt = "Add"
         guard panel.runModal() == .OK, let url = panel.url,
-              let id = Bundle(url: url)?.bundleIdentifier, !keepAwakeApps.contains(id) else { return }
-        setKeepAwakeApps(keepAwakeApps + [id])
+              let id = Bundle(url: url)?.bundleIdentifier, !ids.contains(id) else { return }
+        save(ids + [id])
     }
 }
 
