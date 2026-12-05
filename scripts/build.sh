@@ -12,20 +12,17 @@ VERSION="${VERSION:-${tag:-v0.0.0-dev}}"
 VERSION="${VERSION#v}"
 APP="dist/OpenLookAway.app"
 
-# Build each slice separately and ask SwiftPM for its product directory.
-build_slice() {
-    local arch="$1"
-    local args=(--package-path app -c release --build-system native --triple "${arch}-apple-macosx14.0")
-    swift build "${args[@]}" >&2 || return $?
-    swift build "${args[@]}" --show-bin-path
-}
-
-arm_bin="$(build_slice arm64)"
-intel_bin="$(build_slice x86_64)"
+# One universal build with SwiftPM's default build system. The linker gets the SDK
+# as -isysroot because the build system doesn't pass SDKROOT on, and without it the
+# binary records macOS 14 as its SDK, which makes macOS treat it as an older app.
+args=(--package-path app -c release --arch arm64 --arch x86_64
+      -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc "$SDKROOT")
+swift build "${args[@]}"
+bin="$(swift build "${args[@]}" --show-bin-path)"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-lipo -create "$arm_bin/OpenLookAway" "$intel_bin/OpenLookAway" -output "$APP/Contents/MacOS/OpenLookAway"
+cp "$bin/OpenLookAway" "$APP/Contents/MacOS/OpenLookAway"
 cp app/AppIcon.icns site/assets/wall-blue.jpg "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
