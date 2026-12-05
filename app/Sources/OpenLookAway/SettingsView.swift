@@ -22,73 +22,43 @@ enum Pane: String, CaseIterable, Identifiable {
         case .about: Tile(symbol: "info", colors: [Color(red: 0.98, green: 0.78, blue: 0.25), Color(red: 0.95, green: 0.60, blue: 0.15)])
         }
     }
-
-    var tileLarge: Tile {
-        var t = tile
-        t.size = 28
-        return t
-    }
-
-    static let groups: [(String?, [Pane])] = [
-        (nil, [.general]),
-        ("Focus & Wellbeing", [.breaks, .smartPause, .wellness]),
-        ("Behavior & Feedback", [.alerts, .sounds, .breakScreen]),
-        ("OpenLookAway", [.about]),
-    ]
 }
 
+/// System Settings layout: a sidebar list and a grouped form, both drawn with
+/// the system's own materials, so light and dark mode come from macOS.
 struct SettingsView: View {
-    @ViewState var pane: Pane = .breaks
+    /// Remembers the last pane. `-settingsPane "Smart Pause"` on the command line opens a given one.
+    @AppStorage("settingsPane") private var pane: Pane = .breaks
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    pane.tileLarge
-                    Text(pane.rawValue).font(.system(size: 17, weight: .semibold))
-                    Spacer()
-                }
-                .padding(.horizontal, 22)
-                .frame(height: 58)
-                Divider()
-                Form { content(pane) }.formStyle(.grouped)
+        NavigationSplitView {
+            List(selection: Binding(get: { pane }, set: { if let p = $0 { pane = p } })) {
+                Section { rows([.general]) }
+                Section("Focus & Wellbeing") { rows([.breaks, .smartPause, .wellness]) }
+                Section("Behavior & Feedback") { rows([.alerts, .sounds, .breakScreen]) }
+                Section("OpenLookAway") { rows([.about]) }
             }
+            .toolbar(removing: .sidebarToggle)
+            .navigationSplitViewColumnWidth(215)
+        } detail: {
+            Form { content(pane) }
+                .formStyle(.grouped)
+                .navigationTitle(pane.rawValue)
         }
-        .background(Color.settingsBackground)
-        .frame(width: 780, height: 600)
+        .frame(minWidth: 720, minHeight: 480)
     }
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(Pane.groups, id: \.1.first!.id) { title, panes in
-                if let title {
-                    Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 4)
-                }
-                ForEach(panes) { p in
-                    Button { pane = p } label: {
-                        HStack(spacing: 9) {
-                            p.tile
-                            Text(p.rawValue).font(.system(size: 13))
-                            Spacer()
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(pane == p ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            Spacer()
+    private func rows(_ panes: [Pane]) -> some View {
+        ForEach(panes) { p in
+            Label { Text(p.rawValue) } icon: { p.tile }
+                .tag(p)
         }
-        .padding(.horizontal, 8)
-        .padding(.top, 40)
-        .frame(width: 220)
-        .background(Color.settingsSidebar, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.06)))
-        .padding(8)
+    }
+
+    /// `-settingsHeight 1200` opens a taller window, to check long panes without scrolling.
+    static var defaultHeight: CGFloat {
+        let h = UserDefaults.standard.double(forKey: "settingsHeight")
+        return h > 0 ? h : 620
     }
 
     @ViewBuilder private func content(_ p: Pane) -> some View {
@@ -170,7 +140,10 @@ private struct BreaksPane: View {
                 .init(tag: 1, title: "Balanced", subtitle: "Skip after a pause", preview: AnyView(SkipPreview(symbol: "circle.dotted"))),
                 .init(tag: 2, title: "Hardcore", subtitle: "No skips allowed", preview: AnyView(SkipPreview(symbol: "nosign", dimmed: true))),
             ])
-            Stepper("Snoozes allowed per day: \(snoozes)", value: $snoozes, in: 0...20)
+            LabeledContent("Snoozes allowed per day") {
+                Text("\(snoozes)").monospacedDigit()
+                Stepper("Snoozes allowed per day", value: $snoozes, in: 0...20).labelsHidden()
+            }
         }
         Section("More") {
             Picker("Double Esc on the break screen", selection: $escAction) {
@@ -293,13 +266,13 @@ private struct WellnessPane: View {
                 Text("Off").tag(0)
                 ForEach([15, 20, 30, 45, 60], id: \.self) { Text("Every \($0) minutes").tag($0) }
             } label: {
-                Label { Text("Posture reminder") } icon: { Tile(symbol: "figure.stand") }
+                Text("Posture reminder")
             }
             Picker(selection: $blink) {
                 Text("Off").tag(0)
                 ForEach([10, 15, 20, 30], id: \.self) { Text("Every \($0) minutes").tag($0) }
             } label: {
-                Label { Text("Blink reminder") } icon: { Tile(symbol: "eye") }
+                Text("Blink reminder")
             }
         } footer: {
             Footnote("A small animated nudge appears for a few seconds, then gets out of your way.")
@@ -401,10 +374,9 @@ private struct BreakScreenPane: View {
     @AppStorage(Key.customImage) private var customImage = ""
     @AppStorage(Key.customMessages) private var stored = ""
     @ViewState private var messages: [String] = []
-    @ViewState private var selected: Int?
 
     var body: some View {
-        Section("Background") {
+        Section {
             ChoiceCards(selection: $background, options: [
                 .init(tag: 0, title: "Blurred wallpaper", subtitle: nil, preview: AnyView(ImageBlurPreview(url: NSScreen.main.flatMap { NSWorkspace.shared.desktopImageURL(for: $0) } ?? Backdrop.bundled,
                     settings: ImageSettings(algorithm: wallpaperAlgorithm, radius: wallpaperSigma, wallpaper: true)))),
@@ -426,8 +398,6 @@ private struct BreakScreenPane: View {
                 }
                 BlurRadiusControl(radius: background == 0 ? $wallpaperSigma : $customRadius)
                     .id(background)
-                Text("Image blur affects the wallpaper or custom image. Window blur strength controls the live windows behind it.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             Toggle("Show windows behind the break", isOn: $showWindows)
             if showWindows {
@@ -437,29 +407,38 @@ private struct BreakScreenPane: View {
                                  readout: backgroundOpacity.formatted(.percent.precision(.fractionLength(0))))
             }
             Toggle("Show clock on break screen", isOn: $showClock)
+        } header: {
+            Text("Background")
+        } footer: {
+            if background != 1 || showWindows {
+                Footnote("Image blur softens the wallpaper or custom image. Window blur strength softens the live windows behind the break.")
+            }
         }
         AppearanceProfiles()
         Section {
-            List(selection: $selected) {
-                ForEach(messages.indices, id: \.self) { i in
-                    TextField("Message", text: Binding(get: { messages[i] }, set: { messages[i] = $0; save() }))
-                        .textFieldStyle(.plain)
-                        .tag(i)
+            if messages.isEmpty {
+                Text("No custom messages yet").foregroundStyle(.secondary)
+            }
+            ForEach(messages.indices, id: \.self) { i in
+                HStack {
+                    TextField("Message", text: Binding(get: { messages[i] }, set: { messages[i] = $0; save() }),
+                              prompt: Text("Message"))
+                        .labelsHidden()
+                    Button {
+                        messages.remove(at: i)
+                        save()
+                    } label: {
+                        Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Remove message")
                 }
             }
-            .frame(minHeight: 110)
-            HStack(spacing: 4) {
-                Button { messages.append("Look out of the window for a moment"); save() } label: { Image(systemName: "plus") }
-                Button {
-                    if let i = selected, messages.indices.contains(i) { messages.remove(at: i); selected = nil; save() }
-                } label: { Image(systemName: "minus") }
-                .disabled(selected == nil)
-                Spacer()
-                Text("A random message is shown on each break").font(.caption).foregroundStyle(.secondary)
-            }
-            .buttonStyle(.borderless)
+            Button("Add Message") { messages.append("Look out of the window for a moment"); save() }
         } header: {
             Text("Custom messages")
+        } footer: {
+            Footnote("A random message is shown on each break.")
         }
         .onAppear { messages = stored.split(separator: "\n").map(String.init) }
         Section {
@@ -494,7 +473,7 @@ private struct AppearanceProfiles: View {
     @ViewState private var editingDark: Bool?
 
     var body: some View {
-        Section("Break appearance") {
+        Section {
             let dark = editingDark ?? (systemScheme == .dark)
             Picker("Edit appearance", selection: Binding(get: { dark }, set: { editingDark = $0 })) {
                 Text("Light").tag(false)
@@ -502,8 +481,10 @@ private struct AppearanceProfiles: View {
             }
             .pickerStyle(.segmented)
             ProfileSliders(dark: dark).id(dark)
-            Text("Breaks automatically use the current macOS appearance.")
-                .font(.caption).foregroundStyle(.secondary)
+        } header: {
+            Text("Break appearance")
+        } footer: {
+            Footnote("Breaks use the light or dark profile to match the current macOS appearance.")
         }
     }
 }
@@ -575,7 +556,8 @@ private struct ImageBlurPreview: View {
             if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
             } else {
-                Image(systemName: "photo").foregroundStyle(.secondary)
+                Rectangle().fill(.quaternary)
+                    .overlay(Image(systemName: "photo").font(.title2).foregroundStyle(.secondary))
             }
         }
         .task(id: Request(url: url, settings: settings)) {

@@ -21,7 +21,8 @@ struct OpenLookAwayApp: App {
     var body: some Scene {
         let _ = status.showSettings = { openSettings() }
         Settings { SettingsView() }
-            .windowResizability(.contentSize)
+            .defaultSize(width: 780, height: SettingsView.defaultHeight)
+            .windowResizability(.contentMinSize)
     }
 }
 
@@ -47,6 +48,17 @@ final class StatusItemController: NSObject, NSApplicationDelegate {
         button.action = #selector(togglePanel)
         button.image = MenuBarIcon.image(text: nil)
         refresh()
+        // For checking the window: `-openSettings YES` opens Settings at launch,
+        // and `-appearance dark` or `-appearance light` overrides the system appearance.
+        if let name = UserDefaults.standard.string(forKey: "appearance") {
+            NSApp.appearance = NSAppearance(named: name == "dark" ? .darkAqua : .aqua)
+        }
+        if UserDefaults.standard.bool(forKey: "openSettings") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                NSApp.activate(ignoringOtherApps: true)
+                self?.showSettings()
+            }
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(updateImage),
             name: UserDefaults.didChangeNotification, object: nil)
         popover.behavior = .transient

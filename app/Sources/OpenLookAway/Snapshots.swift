@@ -37,7 +37,8 @@ enum Snapshots {
         }
         for pane in Pane.allCases {
             let slug = pane.rawValue.lowercased().replacingOccurrences(of: " / ", with: "-").replacingOccurrences(of: " ", with: "-")
-            save(SettingsView(pane: pane), size: CGSize(width: 780, height: 600), to: dir, "settings-\(slug)")
+            UserDefaults.standard.set(pane.rawValue, forKey: "settingsPane")
+            save(SettingsView(), size: CGSize(width: 780, height: 600), to: dir, "settings-\(slug)")
         }
         let bar = Image(nsImage: MenuBarIcon.image(text: "20m")).foregroundStyle(.white).scaleEffect(3)
         save(ZStack { Color(white: 0.12); bar }, size: CGSize(width: 240, height: 90), to: dir, "menubar")

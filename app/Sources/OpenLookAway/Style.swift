@@ -7,16 +7,6 @@ extension Color {
     static let exerciseOrange = Color(red: 0.98, green: 0.45, blue: 0.10)
     static let breakBlue = Color(red: 0.66, green: 0.85, blue: 1.0)
 
-    /// Settings window background and sidebar, following the system light or dark appearance.
-    static let settingsBackground = adaptive(light: (0.93, 0.93, 0.94), dark: (0.15, 0.15, 0.18))
-    static let settingsSidebar = adaptive(light: (0.87, 0.87, 0.89), dark: (0.10, 0.10, 0.13))
-
-    private static func adaptive(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let (r, g, b) = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
-        })
-    }
 }
 
 extension ShapeStyle where Self == LinearGradient {
