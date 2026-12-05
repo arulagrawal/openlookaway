@@ -205,6 +205,7 @@ private struct SmartPausePane: View {
     @AppStorage(Key.pauseForFullscreen) private var fullscreen = false
     @AppStorage(Key.idleResetMinutes) private var idleReset = 5
     @ViewState private var ignored = UserDefaults.standard.stringArray(forKey: Key.ignoredMicApps) ?? []
+    @ViewState private var keepAwakeApps = UserDefaults.standard.stringArray(forKey: Key.ignoredVideoApps) ?? []
 
     var body: some View {
         Section {
@@ -236,6 +237,22 @@ private struct SmartPausePane: View {
                 Footnote("Dictation apps keep the microphone open all the time. Use \"Ignore\" in the menu bar panel to add one here.")
             }
         }
+        if video {
+            Section {
+                ForEach(keepAwakeApps, id: \.self) { id in
+                    HStack {
+                        Text(appName(id))
+                        Spacer()
+                        Button("Remove") { setKeepAwakeApps(keepAwakeApps.filter { $0 != id }) }
+                    }
+                }
+                Button("Add App…", action: addKeepAwakeApp)
+            } header: {
+                Text("Apps that aren't video")
+            } footer: {
+                Footnote("Keep-awake apps hold the display on without playing anything. Add them here so they don't hold breaks back or hide that you've stepped away.")
+            }
+        }
         Section {
             Picker("Count it as a break after", selection: $idleReset) {
                 ForEach([2, 3, 5, 10, 15], id: \.self) { Text("\($0) minutes away").tag($0) }
@@ -245,6 +262,24 @@ private struct SmartPausePane: View {
         } footer: {
             Footnote("Step away from your Mac or put it to sleep and the timer starts fresh when you're back.")
         }
+    }
+
+    private func appName(_ id: String) -> String {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?.deletingPathExtension().lastPathComponent ?? id
+    }
+
+    private func setKeepAwakeApps(_ ids: [String]) {
+        keepAwakeApps = ids
+        UserDefaults.standard.set(ids, forKey: Key.ignoredVideoApps)
+    }
+
+    private func addKeepAwakeApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        guard panel.runModal() == .OK, let url = panel.url,
+              let id = Bundle(url: url)?.bundleIdentifier, !keepAwakeApps.contains(id) else { return }
+        setKeepAwakeApps(keepAwakeApps + [id])
     }
 }
 

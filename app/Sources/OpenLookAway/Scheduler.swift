@@ -21,6 +21,7 @@ enum Key {
     static let pauseForCalls = "pauseForCalls"
     static let pauseForVideo = "pauseForVideo"
     static let ignoreBrowserVideo = "ignoreBrowserVideo"
+    static let ignoredVideoApps = "ignoredVideoApps" // bundle IDs of keep-awake apps whose display assertion isn't a video
     static let pauseForFullscreen = "pauseForFullscreen"
     static let blinkMinutes = "blinkMinutes"
     static let postureMinutes = "postureMinutes"
@@ -47,7 +48,7 @@ enum Key {
         breakMode: 0, snoozesPerDay: 3, escAction: 0, lockOnBreak: false,
         exercise: false, exerciseName: "pull-ups",
         headsUpLead: 60, headsUpVisible: 8, floatingCountdown: true, alertPosition: 1,
-        idleResetMinutes: 5, pauseForCalls: true, pauseForVideo: false, ignoreBrowserVideo: false, pauseForFullscreen: false,
+        idleResetMinutes: 5, pauseForCalls: true, pauseForVideo: false, ignoreBrowserVideo: false, ignoredVideoApps: ["com.vorssaint.utils"], pauseForFullscreen: false,
         blinkMinutes: 0, postureMinutes: 30,
         soundStart: false, soundEnd: true, soundName: "Glass", volume: 0.7,
         showBreakClock: true, showWindowsBehindBreak: true, windowBlur: 0.65, backgroundOpacity: 0.20, wallpaperSigma: 60.0,
@@ -168,7 +169,8 @@ final class Scheduler {
         }
 
         let video = d.bool(forKey: Key.pauseForVideo)
-            && System.videoPlaying(ignoringBrowsers: d.bool(forKey: Key.ignoreBrowserVideo))
+            && System.videoPlaying(ignoringBrowsers: d.bool(forKey: Key.ignoreBrowserVideo),
+                                   ignored: Set(d.stringArray(forKey: Key.ignoredVideoApps) ?? []))
         let idle = System.idleSeconds()
         // Watching a video leaves the keyboard and mouse alone; that isn't being away.
         if !video, idle >= Double(d.integer(forKey: Key.idleResetMinutes) * 60) {
