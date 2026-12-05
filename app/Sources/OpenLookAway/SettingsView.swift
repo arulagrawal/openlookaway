@@ -55,8 +55,7 @@ struct SettingsView: View {
                 Form { content(pane) }.formStyle(.grouped)
             }
         }
-        .background(Color(red: 0.15, green: 0.15, blue: 0.18))
-        .background(DarkWindow())
+        .background(Color.settingsBackground)
         .frame(width: 780, height: 600)
     }
 
@@ -76,7 +75,7 @@ struct SettingsView: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
-                        .background(pane == p ? Color.white.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                        .background(pane == p ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -87,8 +86,8 @@ struct SettingsView: View {
         .padding(.horizontal, 8)
         .padding(.top, 40)
         .frame(width: 220)
-        .background(Color(red: 0.10, green: 0.10, blue: 0.13), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.06)))
+        .background(Color.settingsSidebar, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.06)))
         .padding(8)
     }
 
@@ -102,20 +101,6 @@ struct SettingsView: View {
         case .sounds: SoundsPane()
         case .breakScreen: BreakScreenPane()
         case .about: AboutPane()
-        }
-    }
-}
-
-/// The settings design is dark only: its sidebar and header colours are fixed,
-/// so the window's controls and text must be dark too, even in light mode.
-private struct DarkWindow: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { View() }
-    func updateNSView(_ nsView: NSView, context: Context) {}
-
-    final class View: NSView {
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            window?.appearance = NSAppearance(named: .darkAqua)
         }
     }
 }
@@ -505,12 +490,12 @@ private struct BreakScreenPane: View {
 }
 
 private struct AppearanceProfiles: View {
+    @Environment(\.colorScheme) private var systemScheme
     @ViewState private var editingDark: Bool?
 
     var body: some View {
         Section("Break appearance") {
-            // The settings window is always dark, so ask the app, which follows the system.
-            let dark = editingDark ?? (NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+            let dark = editingDark ?? (systemScheme == .dark)
             Picker("Edit appearance", selection: Binding(get: { dark }, set: { editingDark = $0 })) {
                 Text("Light").tag(false)
                 Text("Dark").tag(true)
