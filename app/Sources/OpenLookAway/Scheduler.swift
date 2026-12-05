@@ -101,6 +101,7 @@ final class Scheduler {
 
     private var breaksSinceLong = 0
     private var warned = false
+    private var prewarmed = false
     private var away: Date?
     private var stretch = 0
     private var nextBlink = Date.distantFuture
@@ -209,6 +210,10 @@ final class Scheduler {
         if d.bool(forKey: Key.floatingCountdown), remaining <= 5, remaining > 0 {
             HUD.floatingCountdown(self)
         }
+        if !prewarmed, remaining <= 30 {
+            prewarmed = true
+            Backdrop.prewarm()
+        }
         if remaining <= 0 { startBreak() }
     }
 
@@ -253,12 +258,13 @@ final class Scheduler {
             stats.taken += 1
             stats.takenSeconds += isExercise ? remaining : breakLength
             breaksSinceLong = isLongBreak ? 0 : breaksSinceLong + 1
-            if d.bool(forKey: Key.soundEnd) { playSound() }
         } else {
             stats.skipped += 1
         }
         save()
         leaveBreak()
+        // Start the fade before the sound: waking the audio device can stall the main thread.
+        if completed, d.bool(forKey: Key.soundEnd) { playSound() }
         restart()
     }
 
@@ -279,6 +285,7 @@ final class Scheduler {
         HUD.hideAlerts()
         remaining = minutes * 60
         warned = false
+        prewarmed = false
     }
 
     func skipNext() {
@@ -318,6 +325,7 @@ final class Scheduler {
         guard phase == .working else { return }
         remaining = workSeconds
         warned = false
+        prewarmed = false
         stretch = 0
         HUD.hideAlerts()
         resetReminders()

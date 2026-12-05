@@ -57,21 +57,43 @@ enum Overlay {
             w.isOpaque = false
             w.backgroundColor = .clear
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: BreakView(s: s, backdrop: Backdrop.image(for: screen), topInset: screen.safeAreaInsets.top))
-            w.setFrame(screen.frame, display: true)
+            // The fade animates this container's layer, not the window's alpha.
+            let container = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            container.wantsLayer = true
+            container.layer?.opacity = fadeIn ? 0 : 1
+            let host = NSHostingView(rootView: BreakView(s: s, backdrop: Backdrop.image(for: screen), topInset: screen.safeAreaInsets.top))
+            host.frame = container.bounds
+            host.autoresizingMask = [.width, .height]
+            container.addSubview(host)
+            w.contentView = container
+            w.setFrame(screen.frame, display: false)
             w.hasShadow = false
-            w.alphaValue = fadeIn ? 0 : 1
             w.orderFrontRegardless()
+            // Lay out and draw the first frame now so the fade doesn't start on an empty window.
+            w.displayIfNeeded()
             added.append(w)
         }
         windows.append(contentsOf: added)
         windows.first?.makeKey()
-        guard fadeIn else { return }
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.5
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            added.forEach { $0.animator().alphaValue = 1 }
+        if fadeIn { fade(added, to: 1) }
+    }
+
+    /// Core Animation runs the fade in the render server, so a busy main thread
+    /// (a backdrop render, a sound loading) can't make it stutter or skip to the end.
+    private static func fade(_ targets: [NSWindow], to opacity: Float, completion: (() -> Void)? = nil) {
+        CATransaction.begin()
+        CATransaction.setCompletionBlock(completion)
+        for w in targets {
+            guard let layer = w.contentView?.layer else { continue }
+            let animation = CABasicAnimation(keyPath: "opacity")
+            animation.fromValue = layer.presentation()?.opacity ?? layer.opacity
+            animation.toValue = opacity
+            animation.duration = 0.5
+            animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.opacity = opacity
+            layer.add(animation, forKey: "fade")
         }
+        CATransaction.commit()
     }
 
     private static func removeObservers() {
@@ -86,12 +108,8 @@ enum Overlay {
         let old = windows
         let currentTransition = transition
         old.forEach { $0.ignoresMouseEvents = true }
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.5
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            old.forEach { $0.animator().alphaValue = 0 }
-        }, completionHandler: {
-            Task { @MainActor in
+        fade(old, to: 0) {
+            MainActor.assumeIsolated {
                 old.forEach { $0.orderOut(nil) }
                 guard transition == currentTransition else { return }
                 windows = []
@@ -99,7 +117,7 @@ enum Overlay {
                 previousPresentation = nil
                 app?.activate()
             }
-        })
+        }
     }
 
     private static func doubleEscape(_ s: Scheduler) {
@@ -134,26 +152,47 @@ enum Backdrop {
     private static let kawase = DualKawase()
     private static let cache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
-        cache.totalCostLimit = 96 * 1024 * 1024
+        // Room for full-size backdrops on two 5K displays (about 59 MB each).
+        cache.totalCostLimit = 192 * 1024 * 1024
         return cache
     }()
     static var bundled: URL? { Bundle.main.url(forResource: "wall-blue", withExtension: "jpg") }
 
-    @MainActor static func image(for screen: NSScreen) -> NSImage? {
-        let d = UserDefaults.standard
-        let limit = Int(max(screen.frame.width, screen.frame.height) * screen.backingScaleFactor)
-        switch d.integer(forKey: Key.background) {
-        case 1: return nil
-        case 2:
-            if let path = d.string(forKey: Key.customImage), !path.isEmpty,
-               let img = render(URL(fileURLWithPath: path), .saved(wallpaper: false), limit: limit) { return img }
-            fallthrough
-        default:
-            for url in [NSWorkspace.shared.desktopImageURL(for: screen), bundled].compactMap({ $0 }) {
-                if let img = render(url, .saved(wallpaper: true), limit: limit) { return img }
+    /// The images to try for a screen, best first, and the pixel size to render them at.
+    private struct Plan: Sendable {
+        var sources: [(url: URL, settings: ImageSettings)]
+        var limit: Int
+
+        func render() -> NSImage? {
+            for source in sources {
+                if let img = Backdrop.render(source.url, source.settings, limit: limit) { return img }
             }
             return nil
         }
+    }
+
+    @MainActor private static func plan(for screen: NSScreen) -> Plan {
+        let d = UserDefaults.standard
+        let limit = Int(max(screen.frame.width, screen.frame.height) * screen.backingScaleFactor)
+        var sources: [(url: URL, settings: ImageSettings)] = []
+        let background = d.integer(forKey: Key.background)
+        if background == 1 { return Plan(sources: [], limit: limit) }
+        if background == 2, let path = d.string(forKey: Key.customImage), !path.isEmpty {
+            sources.append((URL(fileURLWithPath: path), .saved(wallpaper: false)))
+        }
+        for url in [NSWorkspace.shared.desktopImageURL(for: screen), bundled].compactMap({ $0 }) {
+            sources.append((url, .saved(wallpaper: true)))
+        }
+        return Plan(sources: sources, limit: limit)
+    }
+
+    @MainActor static func image(for screen: NSScreen) -> NSImage? { plan(for: screen).render() }
+
+    /// Render every screen's backdrop in the background ahead of a break, so
+    /// showing the break finds them in the cache.
+    @MainActor static func prewarm() {
+        let plans = NSScreen.screens.map(plan(for:))
+        Task.detached(priority: .utility) { plans.forEach { _ = $0.render() } }
     }
 
     static func render(_ url: URL, _ settings: ImageSettings, limit: Int) -> NSImage? {
