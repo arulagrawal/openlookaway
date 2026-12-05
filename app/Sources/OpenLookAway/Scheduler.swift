@@ -20,6 +20,7 @@ enum Key {
     static let idleResetMinutes = "idleResetMinutes"
     static let pauseForCalls = "pauseForCalls"
     static let pauseForVideo = "pauseForVideo"
+    static let ignoreBrowserVideo = "ignoreBrowserVideo"
     static let pauseForFullscreen = "pauseForFullscreen"
     static let blinkMinutes = "blinkMinutes"
     static let postureMinutes = "postureMinutes"
@@ -46,7 +47,7 @@ enum Key {
         breakMode: 0, snoozesPerDay: 3, escAction: 0, lockOnBreak: false,
         exercise: false, exerciseName: "pull-ups",
         headsUpLead: 60, headsUpVisible: 8, floatingCountdown: true, alertPosition: 1,
-        idleResetMinutes: 5, pauseForCalls: true, pauseForVideo: false, pauseForFullscreen: false,
+        idleResetMinutes: 5, pauseForCalls: true, pauseForVideo: false, ignoreBrowserVideo: false, pauseForFullscreen: false,
         blinkMinutes: 0, postureMinutes: 30,
         soundStart: false, soundEnd: true, soundName: "Glass", volume: 0.7,
         showBreakClock: true, showWindowsBehindBreak: true, windowBlur: 0.65, backgroundOpacity: 0.20, wallpaperSigma: 60.0,
@@ -93,6 +94,9 @@ final class Scheduler {
     private(set) var pausedUntil: Date?
     /// Why the timer is currently frozen on its own ("In a call", "Away"...).
     private(set) var autoPauseReason: String?
+    /// Why the break is being held back while the timer keeps counting ("Watching a video").
+    /// When the cause goes away an overdue break starts straight away.
+    private(set) var deferReason: String?
     private(set) var stats = DayStats()
     /// The app whose microphone use is pausing breaks, so the panel can offer to ignore it.
     private(set) var micApp: NSRunningApplication?
@@ -141,6 +145,9 @@ final class Scheduler {
             return until == .distantFuture ? "Paused" : "Paused until \(until.formatted(date: .omitted, time: .shortened))"
         }
         if let reason = autoPauseReason { return "Paused · \(reason)" }
+        if let reason = deferReason {
+            return remaining <= 0 ? "Break when you stop · \(reason)" : "Next break in \(clock(remaining)) · \(reason)"
+        }
         return "Next break in \(clock(remaining))"
     }
 
@@ -160,8 +167,11 @@ final class Scheduler {
             restart()
         }
 
+        let video = d.bool(forKey: Key.pauseForVideo)
+            && System.videoPlaying(ignoringBrowsers: d.bool(forKey: Key.ignoreBrowserVideo))
         let idle = System.idleSeconds()
-        if idle >= Double(d.integer(forKey: Key.idleResetMinutes) * 60) {
+        // Watching a video leaves the keyboard and mouse alone; that isn't being away.
+        if !video, idle >= Double(d.integer(forKey: Key.idleResetMinutes) * 60) {
             // They walked away: that was the break. Start fresh when they're back.
             if away == nil {
                 away = Date(timeIntervalSinceNow: -idle)
@@ -177,21 +187,34 @@ final class Scheduler {
             away = nil
             save()
         }
-        let reason = autoPause()
-        if reason == nil { overridingAutoPause = false }
+        let reason = autoPause(video: video)
+        if reason == nil && !video { overridingAutoPause = false }
         if let reason, !overridingAutoPause {
             autoPauseReason = reason
+            deferReason = nil
             HUD.hideAlerts()
             return
         }
         autoPauseReason = nil
-        remaining -= 1
+        // A video keeps the timer counting but holds the break until it stops,
+        // so an hour of watching ends in a break straight away.
+        let deferring = video && !overridingAutoPause
+        deferReason = deferring ? "Watching a video" : nil
+        remaining = deferring ? max(remaining - 1, 0) : remaining - 1
 
-        if idle < 60 {
+        if idle < 60 || video {
             stats.screenSeconds += 1
             stretch += 1
             stats.longestStretch = max(stats.longestStretch, stretch)
             if stats.screenSeconds % 30 == 0 { save() }
+        }
+        if !prewarmed, remaining <= 30 {
+            prewarmed = true
+            Backdrop.prewarm()
+        }
+        if deferring {
+            HUD.hideAlerts()
+            return
         }
 
         if Date.now >= nextBlink {
@@ -210,14 +233,11 @@ final class Scheduler {
         if d.bool(forKey: Key.floatingCountdown), remaining <= 5, remaining > 0 {
             HUD.floatingCountdown(self)
         }
-        if !prewarmed, remaining <= 30 {
-            prewarmed = true
-            Backdrop.prewarm()
-        }
         if remaining <= 0 { startBreak() }
     }
 
-    private func autoPause() -> String? {
+    /// Conditions that freeze the timer. A playing video holds the break back instead, so it beats fullscreen.
+    private func autoPause(video: Bool) -> String? {
         micApp = nil
         if d.bool(forKey: Key.pauseForCalls) {
             if let apps = System.appsUsingMic() {
@@ -230,8 +250,7 @@ final class Scheduler {
                 return "In a call"
             }
         }
-        if d.bool(forKey: Key.pauseForVideo) && System.videoPlaying() { return "Watching a video" }
-        if d.bool(forKey: Key.pauseForFullscreen) && System.frontAppIsFullscreen() { return "Fullscreen app" }
+        if !video, d.bool(forKey: Key.pauseForFullscreen), System.frontAppIsFullscreen() { return "Fullscreen app" }
         return nil
     }
 
@@ -306,6 +325,7 @@ final class Scheduler {
     func resumeAnyway() {
         overridingAutoPause = true
         autoPauseReason = nil
+        deferReason = nil
     }
 
     /// Never pause for this app's microphone use again (dictation tools keep the mic open).

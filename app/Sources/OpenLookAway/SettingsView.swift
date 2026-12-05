@@ -201,6 +201,7 @@ private struct SkipPreview: View {
 private struct SmartPausePane: View {
     @AppStorage(Key.pauseForCalls) private var calls = true
     @AppStorage(Key.pauseForVideo) private var video = false
+    @AppStorage(Key.ignoreBrowserVideo) private var ignoreBrowser = false
     @AppStorage(Key.pauseForFullscreen) private var fullscreen = false
     @AppStorage(Key.idleResetMinutes) private var idleReset = 5
     @ViewState private var ignored = UserDefaults.standard.stringArray(forKey: Key.ignoredMicApps) ?? []
@@ -209,11 +210,13 @@ private struct SmartPausePane: View {
         Section {
             Toggle("Meetings and calls", isOn: $calls)
             Toggle("Video playback", isOn: $video)
+            Toggle("Except video in web browsers", isOn: $ignoreBrowser)
+                .disabled(!video)
             Toggle("Fullscreen apps and games", isOn: $fullscreen)
         } header: {
             Text("Pause breaks during")
         } footer: {
-            Footnote("Calls are detected when any app is using your microphone. Video playback is detected when an app keeps your display awake.")
+            Footnote("Calls are detected when any app is using your microphone. Video playback is detected when an app keeps your display awake; the timer keeps counting and an overdue break starts as soon as the video stops. Leave out web browsers to still get breaks while watching YouTube.")
         }
         if ignored.contains(where: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }) {
             Section {

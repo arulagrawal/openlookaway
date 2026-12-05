@@ -75,7 +75,7 @@ struct MenuPanel: View {
             .frame(width: 140, height: 140)
             .opacity(s.isPaused || s.autoPauseReason != nil ? 0.5 : 1)
 
-            if s.isPaused || s.autoPauseReason != nil {
+            if s.isPaused || s.autoPauseReason != nil || s.deferReason != nil {
                 Text(s.status).font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             if let reason = s.autoPauseReason, reason != "Away" {

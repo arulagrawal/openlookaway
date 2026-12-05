@@ -1,6 +1,7 @@
 import AppKit
 import CoreAudio
 import IOKit.pwr_mgt
+import UniformTypeIdentifiers
 
 enum System {
     /// Seconds since the last keyboard/mouse/trackpad event.
@@ -71,11 +72,34 @@ enum System {
 
     /// True while something keeps the display awake: video players, browsers playing video, presentations.
     // ponytail: any display-sleep assertion counts, so tools like caffeinate also pause breaks; that's why it's opt-in.
-    static func videoPlaying() -> Bool {
-        var status: Unmanaged<CFDictionary>?
-        guard IOPMCopyAssertionsStatus(&status) == kIOReturnSuccess,
-              let dict = status?.takeRetainedValue() as? [String: Int] else { return false }
-        return (dict["PreventUserIdleDisplaySleep"] ?? 0) > 0
+    /// Apps that open both web links and HTML files, looked up once. Players like mpv open links too, but not HTML.
+    private static let browsers: Set<String> = {
+        let ws = NSWorkspace.shared
+        let ids = { (urls: [URL]) in Set(urls.compactMap { Bundle(url: $0)?.bundleIdentifier }) }
+        return ids(ws.urlsForApplications(toOpen: URL(string: "https://example.com")!)).intersection(ids(ws.urlsForApplications(toOpen: .html)))
+    }()
+
+    /// With `ignoringBrowsers`, a page playing video (YouTube, a stream) doesn't count; only video apps do.
+    static func videoPlaying(ignoringBrowsers: Bool) -> Bool {
+        if !ignoringBrowsers {
+            var status: Unmanaged<CFDictionary>?
+            guard IOPMCopyAssertionsStatus(&status) == kIOReturnSuccess,
+                  let dict = status?.takeRetainedValue() as? [String: Int] else { return false }
+            return (dict["PreventUserIdleDisplaySleep"] ?? 0) > 0
+        }
+        var byProcess: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&byProcess) == kIOReturnSuccess,
+              let dict = byProcess?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return false }
+        return dict.contains { pid, assertions in
+            assertions.contains { a in
+                guard let type = a["AssertType"] as? String,
+                      type == "PreventUserIdleDisplaySleep" || type == "NoDisplaySleepAssertion" else { return false }
+                let owner = (a["AssertionOnBehalfOfPID"] as? NSNumber)?.int32Value ?? pid.int32Value
+                guard let id = NSRunningApplication(processIdentifier: owner)?.bundleIdentifier else { return true }
+                // Safari plays video in WebKit helper processes.
+                return !browsers.contains(id) && !id.hasPrefix("com.apple.WebKit")
+            }
+        }
     }
 
     /// Locks the screen like the Control Center "Lock Screen" item.
