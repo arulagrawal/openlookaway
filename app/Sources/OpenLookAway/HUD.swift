@@ -52,8 +52,10 @@ enum HUD {
 
     // MARK: Nudges
 
-    static func nudge(_ kind: Nudge) {
-        guard card == nil, follower == nil else { return }
+    /// Returns false when the heads-up or countdown is showing and the nudge was held back.
+    @discardableResult
+    static func nudge(_ kind: Nudge) -> Bool {
+        guard card == nil, follower == nil else { return false }
         nudgePanel = fade(nudgePanel)
         let p = makePanel(NudgeView(kind: kind))
         if let f = (NSScreen.main ?? NSScreen.screens.first)?.frame {

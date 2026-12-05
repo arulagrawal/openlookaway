@@ -111,6 +111,8 @@ final class Scheduler {
     private var stretch = 0
     private var nextBlink = Date.distantFuture
     private var nextPosture = Date.distantFuture
+    /// The intervals nextBlink and nextPosture were set from, to notice a settings change.
+    private var reminderMinutes = (blink: 0, posture: 0)
     private var previousApp: NSRunningApplication?
 
     var workSeconds: Int { d.integer(forKey: Key.workMinutes) * 60 }
@@ -135,7 +137,7 @@ final class Scheduler {
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             nc.addObserver(forName: name, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { Scheduler.shared.restart() }
+                MainActor.assumeIsolated { Scheduler.shared.restart(); Scheduler.shared.resetReminders() }
             }
         }
     }
@@ -166,6 +168,7 @@ final class Scheduler {
             if until > .now { return }
             pausedUntil = nil
             restart()
+            resetReminders()
         }
 
         let video = d.bool(forKey: Key.pauseForVideo)
@@ -182,6 +185,7 @@ final class Scheduler {
             }
             autoPauseReason = "Away"
             restart()
+            resetReminders()
             return
         }
         if let since = away {
@@ -219,12 +223,15 @@ final class Scheduler {
             return
         }
 
+        // Reminders keep their own clock across screen breaks; only time away resets them.
+        if reminderMinutes != (d.integer(forKey: Key.blinkMinutes), d.integer(forKey: Key.postureMinutes)) {
+            resetReminders()
+        }
+        // A nudge waits while the heads-up or countdown is on screen rather than being dropped.
         if Date.now >= nextBlink {
-            HUD.nudge(.blink)
-            nextBlink = next(Key.blinkMinutes)
+            if HUD.nudge(.blink) { nextBlink = next(Key.blinkMinutes) }
         } else if Date.now >= nextPosture {
-            HUD.nudge(.posture)
-            nextPosture = next(Key.postureMinutes)
+            if HUD.nudge(.posture) { nextPosture = next(Key.postureMinutes) }
         }
 
         let lead = d.integer(forKey: Key.headsUpLead)
@@ -341,6 +348,7 @@ final class Scheduler {
     func resume() {
         pausedUntil = nil
         restart()
+        resetReminders()
     }
 
     func restart() {
@@ -350,7 +358,6 @@ final class Scheduler {
         prewarmed = false
         stretch = 0
         HUD.hideAlerts()
-        resetReminders()
     }
 
     func playSound() {
@@ -382,6 +389,7 @@ final class Scheduler {
     }
 
     private func resetReminders() {
+        reminderMinutes = (d.integer(forKey: Key.blinkMinutes), d.integer(forKey: Key.postureMinutes))
         nextBlink = next(Key.blinkMinutes)
         nextPosture = next(Key.postureMinutes)
     }
