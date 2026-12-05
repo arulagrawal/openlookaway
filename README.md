@@ -62,7 +62,8 @@ Quit from the menu, then drag **OpenLookAway** from Applications to the Trash.
 
 ```sh
 git clone https://github.com/yoelgal/openlookaway && cd openlookaway
-scripts/build.sh          # → dist/OpenLookAway.app
+make                      # → dist/OpenLookAway.app
+make install              # copies it to /Applications and relaunches it
 ```
 
 Needs Xcode 15+ (or the Command Line Tools with Swift 5.9+). Releases are built by GitHub Actions from tags (`git tag v1.2.3 && git push --tags`).
