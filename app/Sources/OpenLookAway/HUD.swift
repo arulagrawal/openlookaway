@@ -64,6 +64,7 @@ enum HUD {
         show(p)
         nudgePanel = p
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.4) { if nudgePanel === p { nudgePanel = fade(p) } }
+        return true
     }
 
     static func hideAlerts() {
@@ -84,11 +85,11 @@ enum HUD {
         if let vf = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
             let w = p.frame.width
             let x: CGFloat = switch UserDefaults.standard.integer(forKey: Key.alertPosition) {
-            case 0: vf.minX + 12
-            case 2: vf.maxX - w - 12
+            case 0: vf.minX + 32 - CardMetrics.margin
+            case 2: vf.maxX - w - 32 + CardMetrics.margin
             default: vf.midX - w / 2
             }
-            p.setFrameOrigin(NSPoint(x: x, y: vf.maxY - p.frame.height - 8))
+            p.setFrameOrigin(NSPoint(x: x, y: vf.maxY - p.frame.height - 28 + CardMetrics.margin))
         }
         show(p)
         return p
@@ -124,16 +125,28 @@ enum HUD {
     }
 }
 
+/// Transparent room around the card so the window edge doesn't cut off its shadow.
+private enum CardMetrics { static let margin: CGFloat = 40 }
+
 private struct Card<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         content
             .padding(14)
             .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 18))
-            .background(Blur(material: .hudWindow).clipShape(RoundedRectangle(cornerRadius: 18)))
+            .background(Blur(material: .hudWindow, cornerRadius: 18))
             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.1)))
-            .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
-            .padding(20)
+            .background {
+                // Shadow from a plain shape, cut away under the card so it can't darken the blur.
+                RoundedRectangle(cornerRadius: 18).fill(.black)
+                    .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
+                    .mask {
+                        Rectangle().padding(-40)
+                            .overlay(RoundedRectangle(cornerRadius: 18).blendMode(.destinationOut))
+                            .compositingGroup()
+                    }
+            }
+            .padding(CardMetrics.margin)
             .foregroundStyle(.white)
     }
 }
@@ -188,7 +201,7 @@ struct FollowerPill: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
-        .background(Blur(material: .hudWindow).clipShape(RoundedRectangle(cornerRadius: 12)))
+        .background(Blur(material: .hudWindow, cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.12)))
         .foregroundStyle(.white)
         .padding(10)

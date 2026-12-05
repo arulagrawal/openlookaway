@@ -361,11 +361,23 @@ struct BreakView: View {
 
 struct Blur: NSViewRepresentable {
     var material = NSVisualEffectView.Material.fullScreenUI
+    /// Rounds the effect view itself; a SwiftUI clipShape leaves the AppKit view rectangular underneath.
+    var cornerRadius: CGFloat = 0
     func makeNSView(context: Context) -> NSVisualEffectView {
         let v = NSVisualEffectView()
         v.material = material
         v.blendingMode = .behindWindow
         v.state = .active
+        if cornerRadius > 0 {
+            let r = cornerRadius, side = r * 2 + 1
+            let mask = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+                NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
+                return true
+            }
+            mask.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r)
+            mask.resizingMode = .stretch
+            v.maskImage = mask
+        }
         return v
     }
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
