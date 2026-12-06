@@ -43,7 +43,6 @@ enum Key {
     static let showTimerInMenuBar = "showTimerInMenuBar"
     static let ignoredMicApps = "ignoredMicApps"     // bundle IDs, e.g. dictation apps that keep the mic open
     static let customReminders = "customReminders"   // JSON [CustomReminder]
-    static let rippleScreen = "rippleScreen"         // refract the screen around reminders; needs Screen Recording
 
     static let defaults: [String: Any] = [
         workMinutes: 20, breakSeconds: 20, longBreakEvery: 3, longBreakMinutes: 5,
@@ -51,7 +50,7 @@ enum Key {
         exercise: false, exerciseName: "pull-ups",
         headsUpLead: 60, headsUpVisible: 8, floatingCountdown: true, alertPosition: 1,
         idleResetMinutes: 5, pauseForCalls: true, pauseForVideo: false, ignoreBrowserVideo: false, ignoredVideoApps: ["com.vorssaint.utils"], pauseForFullscreen: false,
-        blinkMinutes: 0, postureMinutes: 30, customReminders: "[]", rippleScreen: true,
+        blinkMinutes: 0, postureMinutes: 30, customReminders: "[]",
         soundStart: false, soundEnd: true, soundName: "Glass", volume: 0.7,
         showBreakClock: true, showWindowsBehindBreak: true, windowBlur: 0.65, backgroundOpacity: 0.20, wallpaperSigma: 60.0,
         background: 0, customImage: "", customMessages: "", showTimerInMenuBar: true,
