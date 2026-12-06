@@ -1,108 +1,85 @@
 import AppKit
 import SwiftUI
 
-/// Floating, non-activating panels: the heads-up card, the cursor countdown, and wellness nudges.
+/// Shows the heads-up pill and the cursor countdown. Nudges and reminders play on the `Stage` too.
 @MainActor
 enum HUD {
     enum Nudge { case posture, blink }
 
-    private static var card: NSPanel?
-    private static var follower: NSPanel?
-    private static var followTimer: Timer?
-    private static var nudgePanel: NSPanel?
-    private static var dismissWork: DispatchWorkItem?
+    /// Weak, because the stage owns it until it has left, so this clears itself.
+    private static weak var card: HeadsUpActor?
+    private static var follower: BackingActor?
 
-    // MARK: Heads-up card
+    // MARK: Heads-up
 
+    /// The countdown to the next break in a glass pill at the top. Snooze buttons bud off its side while it's hovered.
     static func headsUp(_ s: Scheduler) {
         let visible = Double(UserDefaults.standard.integer(forKey: Key.headsUpVisible))
-        let lead = UserDefaults.standard.integer(forKey: Key.headsUpLead)
-        let line = Scheduler.headsUpLines.randomElement()!
-        card = present(HeadsUpCard(s: s, lead: lead, line: line), replacing: card, at: .top)
-        dismissWork?.cancel()
-        let work = DispatchWorkItem { card = fade(card) }
-        dismissWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(visible, 3), execute: work)
+        let snoozes = s.snoozesLeft > 0 ? [1, 5, 15].map { m in ("+\(m)", { s.snooze(minutes: m) }) } : []
+        show(HeadsUpActor(text: { clock(s.remaining) }, buttons: snoozes, lifetime: max(visible, 3)))
     }
 
     /// Short message in the heads-up spot (used for the first-launch hello).
     static func toast(_ text: String) {
-        card = present(Card { HStack(spacing: 10) { Mascot().frame(width: 22); Text(text).font(.system(size: 13, weight: .semibold)) } },
-                       replacing: card, at: .top)
-        let work = DispatchWorkItem { card = fade(card) }
-        dismissWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
+        show(HeadsUpActor(icon: AnyView(Mascot().frame(width: 20)), text: { text }, lifetime: 6))
+    }
+
+    private static func show(_ actor: HeadsUpActor?) {
+        card?.leave()
+        guard let actor else { return }
+        card = actor
+        Stage.shared.add(actor)
     }
 
     // MARK: Floating countdown
 
     static func floatingCountdown(_ s: Scheduler) {
         guard follower == nil else { return }
-        card = fade(card)
+        card?.leave()
+        card = nil
         let p = makePanel(FollowerPill(s: s))
-        follower = p
-        let move = {
-            let m = NSEvent.mouseLocation
-            p.setFrameOrigin(NSPoint(x: m.x + 18, y: m.y - p.frame.height - 14))
+        let stage = Stage.shared
+        // Below and to the right of the pointer, measured to the pill's centre.
+        let offset = CGSize(width: 18 + p.frame.width / 2 - FollowerPill.margin, height: 14 + p.frame.height / 2 - FollowerPill.margin)
+        follower = BackingActor(panel: p, margin: FollowerPill.margin, corner: nil) {
+            let m = stage.stagePoint(NSEvent.mouseLocation)
+            return CGPoint(x: m.x + offset.width, y: m.y + offset.height)
         }
-        move()
-        show(p)
-        followTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in MainActor.assumeIsolated { move() } }
     }
 
-    // MARK: Nudges
+    // MARK: Nudges and reminders
 
     /// Returns false when the heads-up or countdown is showing and the nudge was held back.
     @discardableResult
     static func nudge(_ kind: Nudge) -> Bool {
         guard card == nil, follower == nil else { return false }
-        nudgePanel = fade(nudgePanel)
-        let p = makePanel(NudgeView(kind: kind))
-        if let f = (NSScreen.main ?? NSScreen.screens.first)?.frame {
-            p.setFrameOrigin(NSPoint(x: f.midX - p.frame.width / 2, y: f.midY - p.frame.height / 2 + f.height * 0.18))
-        }
-        show(p)
-        nudgePanel = p
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.4) { if nudgePanel === p { nudgePanel = fade(p) } }
+        return Stage.shared.nudge(kind)
+    }
+
+    /// Shows a custom reminder. Returns false when it has to wait: the heads-up or countdown is up,
+    /// or another sticky reminder is still waiting to be dismissed.
+    @discardableResult
+    static func remind(_ r: CustomReminder) -> Bool {
+        guard card == nil, follower == nil, Stage.shared.remind(r) else { return false }
+        if let name = r.sound { Scheduler.shared.playSound(name) }
         return true
     }
 
     static func hideAlerts() {
-        dismissWork?.cancel()
-        card = fade(card)
-        followTimer?.invalidate()
-        followTimer = nil
-        follower = fade(follower)
+        card?.leave()
+        follower?.leave()
+        follower = nil
     }
 
     // MARK: Plumbing
 
-    private enum Spot { case top }
-
-    private static func present<V: View>(_ view: V, replacing old: NSPanel?, at spot: Spot) -> NSPanel {
-        _ = fade(old)
-        let p = makePanel(view)
-        if let vf = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
-            let w = p.frame.width
-            let x: CGFloat = switch UserDefaults.standard.integer(forKey: Key.alertPosition) {
-            case 0: vf.minX + 32 - CardMetrics.margin
-            case 2: vf.maxX - w - 32 + CardMetrics.margin
-            default: vf.midX - w / 2
-            }
-            p.setFrameOrigin(NSPoint(x: x, y: vf.maxY - p.frame.height - 28 + CardMetrics.margin))
-        }
-        show(p)
-        return p
-    }
-
     private static func makePanel<V: View>(_ view: V) -> NSPanel {
-        // Liquid Glass follows the system appearance; the older blur-and-black look is dark-only.
-        var root = AnyView(view.environment(\.colorScheme, .dark))
-        if #available(macOS 26, *) { root = AnyView(view) }
-        let host = NSHostingView(rootView: root)
+        // The content matches the glass under it, which follows the app's appearance.
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, Stage.light ? .light : .dark))
         let p = NSPanel(contentRect: NSRect(origin: .zero, size: host.fittingSize),
                         styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
-        p.level = .statusBar
+        // One level above the stage, so its glass can never cover their content.
+        p.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.isOpaque = false
         p.backgroundColor = .clear
@@ -111,112 +88,86 @@ enum HUD {
         p.contentView = host
         return p
     }
-
-    private static func show(_ p: NSPanel) {
-        p.alphaValue = 0
-        p.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { $0.duration = 0.25; p.animator().alphaValue = 1 }
-    }
-
-    /// Fades a panel out and returns nil, so callers can write `x = fade(x)`.
-    @discardableResult
-    private static func fade(_ p: NSPanel?) -> NSPanel? {
-        guard let p else { return nil }
-        NSAnimationContext.runAnimationGroup({ $0.duration = 0.25; p.animator().alphaValue = 0 },
-                                             completionHandler: { p.orderOut(nil) })
-        return nil
-    }
 }
 
-/// Transparent room around the card so the window edge doesn't cut off its shadow.
-private enum CardMetrics { static let margin: CGFloat = 40 }
+/// The glass behind one of HUD's SwiftUI panels. It arrives and leaves like a reminder and carries the panel with it,
+/// so the buttons and text always sit on their glass.
+@MainActor
+final class BackingActor: StageActor {
+    private let panel: NSPanel
+    private let margin: CGFloat
+    private let corner: CGFloat?
+    private let follow: (() -> CGPoint)?
+    private let group: Int
+    private var body: Droplet
+    private var clock = Timeline()
+    private var leaving = false
 
-private struct Card<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View {
-        if #available(macOS 26, *) {
-            content
-                .padding(14)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
-                .padding(CardMetrics.margin)
-        } else {
-            legacy
-        }
+    /// `follow` gives the centre to chase every frame, in stage points; without it the body stays where the panel is.
+    init(panel: NSPanel, margin: CGFloat, corner: CGFloat?, follow: (() -> CGPoint)? = nil) {
+        self.panel = panel
+        self.margin = margin
+        self.corner = corner
+        self.follow = follow
+        nextGlassGroup += 1
+        group = nextGlassGroup
+        let stage = Stage.shared
+        let center = follow?() ?? stage.stagePoint(NSPoint(x: panel.frame.midX, y: panel.frame.midY))
+        body = Droplet(at: center, size: CGSize(width: panel.frame.width - 2 * margin, height: panel.frame.height - 2 * margin), rise: 0.5)
+        stage.add(self)
+        place()
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        clock.after(0.1) { [panel] in NSAnimationContext.runAnimationGroup { $0.duration = 0.3; panel.animator().alphaValue = 1 } }
     }
 
-    private var legacy: some View {
-        content
-            .padding(14)
-            .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 18))
-            .background(Blur(material: .hudWindow, cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.1)))
-            .background {
-                // Shadow from a plain shape, cut away under the card so it can't darken the blur.
-                RoundedRectangle(cornerRadius: 18).fill(.black)
-                    .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
-                    .mask {
-                        Rectangle().padding(-40)
-                            .overlay(RoundedRectangle(cornerRadius: 18).blendMode(.destinationOut))
-                            .compositingGroup()
-                    }
-            }
-            .padding(CardMetrics.margin)
-            .foregroundStyle(.white)
+    func leave() {
+        guard !leaving else { return }
+        leaving = true
+        clock.cancel()
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.15; panel.animator().alphaValue = 0 }
+        clock.after(0.04) { [self] in body.shrink() }
+        clock.after(0.26) { [self] in body.vanish() }
+        Stage.shared.wake()
     }
-}
 
-struct HeadsUpCard: View {
-    let s: Scheduler
-    let lead: Int
-    let line: String
+    var finished: Bool { leaving && body.gone && clock.idle }
 
-    var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    ZStack {
-                        Circle().fill(.brand).padding(4)
-                        Circle().trim(from: 0, to: Double(max(s.remaining, 0)) / Double(max(lead, 1)))
-                            .stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .animation(.linear(duration: 1), value: s.remaining)
-                        Image(systemName: "clock").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                    }
-                    .frame(width: 40, height: 40)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(clock(s.remaining)).font(.system(size: 17, weight: .semibold)).monospacedDigit()
-                        Text(line).font(.system(size: 12)).opacity(0.75)
-                    }
-                }
-                HStack(spacing: 6) {
-                    // Flat fills: the card is already glass, and glass can't sit on glass.
-                    Button("Start this break now") { s.startBreak() }.fixedSize()
-                        .buttonStyle(GlassPill(prominent: true, flat: true))
-                    ForEach([1, 5, 15], id: \.self) { m in
-                        Button("+\(m)m") { s.snooze(minutes: m) }.disabled(s.snoozesLeft == 0)
-                            .buttonStyle(GlassPill(flat: true))
-                    }
-                }
-                .lineLimit(1)
-            }
-            .frame(width: 370, alignment: .leading)
+    var targets: [(CGRect, () -> Void)] { [] }
+    /// A follower keeps the clock running to track the pointer.
+    var busy: Bool { !clock.idle || (follow != nil && !leaving) }
+
+    func step(_ dt: Double) -> Bool {
+        for run in clock.advance(dt) { run() }
+        if let follow, !leaving {
+            let c = follow()
+            body.x.to(c.x, 0.12, 1)
+            body.y.to(c.y, 0.12, 1)
         }
+        let moved = body.step(dt)
+        if moved { place() }
+        if finished { panel.orderOut(nil) }
+        return moved
+    }
+
+    private func place() {
+        let c = Stage.shared.screenPoint(body.center)
+        panel.setFrameOrigin(NSPoint(x: c.x - panel.frame.width / 2, y: c.y - panel.frame.height / 2))
+    }
+
+    func paint(into scene: inout GlassScene) {
+        let size = body.size
+        guard size.width > 0.5 else { return }
+        let r = corner.map { min($0, min(size.width, size.height) / 2) }
+        scene.bodies.append(GlassBody(center: body.center, size: size, group: group, cornerRadius: r))
     }
 }
 
 struct FollowerPill: View {
+    static let margin: CGFloat = 30
     let s: Scheduler
     var body: some View {
-        if #available(macOS 26, *) {
-            label.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12)).padding(10)
-        } else {
-            label
-                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
-                .background(Blur(material: .hudWindow, cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.12)))
-                .foregroundStyle(.white)
-                .padding(10)
-        }
+        label.foregroundStyle(.primary).padding(Self.margin)
     }
 
     private var label: some View {
@@ -233,47 +184,181 @@ struct FollowerPill: View {
     }
 }
 
-/// Posture: the ball pops in, stretches into a pill while an arrow rises. Blink: the face squeezes, then relaxes.
-struct NudgeView: View {
-    let kind: HUD.Nudge
-    @ViewState private var shown = false
-    @ViewState private var stretched = false
-    @ViewState private var relaxed = false
+/// The heads-up: a glass pill with the countdown. While the pointer is on it, round +1, +5 and +15 buttons bud off its
+/// end one after another, the way a sticky reminder's check button does, and fold back in when the pointer leaves.
+/// It stays while hovered and leaves `lifetime` seconds after it appeared otherwise.
+/// The first-launch hello uses the same pill with the mascot and no buttons.
+@MainActor
+final class HeadsUpActor: StageActor {
+    private let height: CGFloat = 52
+    private let gap: CGFloat = 10
+    /// It sits just under the menu bar, and a full-strength rim would bend that bright strip into a line along its top.
+    private static let lens = 0.4
+    private let icon: AnyView?
+    private let text: () -> String
+    private let buttons: [(label: (MTLTexture, CGSize), run: () -> Void)]
+    /// Buttons grow away from the screen edge the pill is pinned to.
+    private let direction: CGFloat
+    private let group: Int
+    private var shown = ""
+    private var label: (MTLTexture, CGSize)
+    private var body: Droplet
+    /// Per button: 0 while it hides in the end of whatever it buds from, 1 once it has separated.
+    private var buds: [Spring]
+    private var marks: [Spring]
+    private var reveal = Spring(0)
+    private var clock = Timeline()
+    private var hovered = false
+    private var expired = false
+    private var leaving = false
 
-    var body: some View {
-        ZStack {
-            Capsule()
-                .fill(.black.opacity(0.35))
-                .frame(width: 76, height: stretched ? 150 : 76)
-            Group {
-                switch kind {
-                case .posture:
-                    Circle().fill(.brand).frame(width: 64, height: 64)
-                        .overlay(Image(systemName: "arrow.up").font(.system(size: 26, weight: .heavy))
-                            .foregroundStyle(Color(red: 0.29, green: 0.07, blue: 0.22)))
-                        .offset(y: stretched ? -37 : 0)
-                case .blink:
-                    Mascot(face: relaxed ? .happy : .squeeze).frame(width: 64, height: 64)
-                }
-            }
+    /// `text` is read every frame and the label re-rendered when it changes, so a countdown stays live.
+    init?(icon: AnyView? = nil, text: @escaping () -> String, buttons: [(String, () -> Void)] = [], lifetime: Double) {
+        let h = height
+        self.icon = icon
+        self.text = text
+        shown = text()
+        guard let label = Self.label(icon, shown, h) else { return nil }
+        let rendered = buttons.compactMap { b in render(glowing(Text(b.0), size: h * 0.3)).map { ($0, b.1) } }
+        guard rendered.count == buttons.count else { return nil }
+        self.label = label
+        self.buttons = rendered
+        nextGlassGroup += 1
+        group = nextGlassGroup
+        buds = buttons.map { _ in Spring(0) }
+        marks = buttons.map { _ in Spring(0) }
+        let stage = Stage.shared
+        let pill = Self.pillWidth(label, h)
+        let vf = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        // The pill sits in the heads-up spot the Alerts setting picks.
+        let position = UserDefaults.standard.integer(forKey: Key.alertPosition)
+        let x: CGFloat = switch position {
+        case 0: vf.minX - stage.screenFrame.minX + 32 + pill / 2
+        case 2: vf.maxX - stage.screenFrame.minX - 32 - pill / 2
+        default: stage.screenFrame.width / 2
         }
-        .frame(width: 90, height: 170)
-        .scaleEffect(shown ? 1 : 0.6)
-        .opacity(shown ? 1 : 0)
-        .task {
-            withAnimation(.spring(duration: 0.45, bounce: 0.35)) { shown = true }
-            try? await Task.sleep(for: .milliseconds(600))
-            if kind == .posture {
-                withAnimation(.spring(duration: 0.7, bounce: 0.2)) { stretched = true }
-                try? await Task.sleep(for: .milliseconds(1300))
-                withAnimation(.easeInOut(duration: 0.4)) { stretched = false }
-            } else {
-                try? await Task.sleep(for: .milliseconds(700))
-                withAnimation(.easeInOut(duration: 0.25)) { relaxed = true }
-                try? await Task.sleep(for: .milliseconds(1100))
+        direction = position == 2 ? -1 : 1
+        body = Droplet(at: CGPoint(x: x, y: stage.menuBarHeight + 28 + h / 2), size: CGSize(width: pill, height: h), rise: 0.6)
+        clock.after(0.03) { [self] in reveal.to(1, 0.26, 1) }
+        clock.after(lifetime) { [self] in
+            expired = true
+            if !hovered { leave() }
+        }
+    }
+
+    private static func label(_ icon: AnyView?, _ text: String, _ h: CGFloat) -> (MTLTexture, CGSize)? {
+        render(glowing(HStack(spacing: h * 0.18) { icon; Text(text).monospacedDigit() }, size: h * 0.34))
+    }
+
+    /// The label image carries its glow padding, one font size on each side.
+    private static func pillWidth(_ label: (MTLTexture, CGSize), _ h: CGFloat) -> CGFloat {
+        label.1.width + h * (0.92 - 2 * 0.34)
+    }
+
+    func leave() {
+        guard !leaving else { return }
+        leaving = true
+        clock.cancel()
+        fold()
+        reveal.to(0, 0.45, 1)
+        clock.after(0.12) { [self] in body.shrink() }
+        clock.after(0.34) { [self] in body.vanish() }
+        Stage.shared.wake()
+    }
+
+    /// The outermost button goes first, each one draining back into the one before it, and none overshoots.
+    private func fold() {
+        let n = buds.count
+        for i in buds.indices {
+            marks[i].to(0, 0.15, 1)
+            clock.after(0.05 * Double(n - 1 - i)) { [self] in if leaving || !hovered { buds[i].to(0, 0.4, 1) } }
+        }
+    }
+
+    func pointer(at point: CGPoint) -> Bool {
+        guard !leaving else { return false }
+        let now = area.contains(point)
+        guard now != hovered else { return false }
+        hovered = now
+        if now {
+            // Each one follows the one before it out, so the row pours out of the pill.
+            for i in buds.indices {
+                clock.after(0.06 * Double(i)) { [self] in if hovered { buds[i].to(1, 0.62, 0.74) } }
+                clock.after(0.14 + 0.06 * Double(i)) { [self] in if hovered { marks[i].to(1, 0.28, 1) } }
             }
-            try? await Task.sleep(for: .milliseconds(300))
-            withAnimation(.easeIn(duration: 0.35)) { shown = false }
+        } else if expired {
+            leave()
+        } else {
+            fold()
+        }
+        return true
+    }
+
+    /// Where the pointer counts as on the heads-up: the pill and whatever buttons are out, with a little slack so
+    /// crossing the gaps between them doesn't fold them away.
+    private var area: CGRect {
+        var r = CGRect(center: body.center, size: body.size)
+        for c in buttonCenters { r = r.union(CGRect(center: c, size: CGSize(width: height, height: height))) }
+        return r.insetBy(dx: -12, dy: -12)
+    }
+
+    var finished: Bool { leaving && body.gone && clock.idle }
+    /// Keeps the clock running while up, so the countdown can change.
+    var busy: Bool { !leaving || !clock.idle }
+
+    var targets: [(CGRect, () -> Void)] {
+        guard !leaving else { return [] }
+        let centers = buttonCenters
+        return buttons.indices.filter { buds[$0].value > 0.9 }.map { i in
+            (CGRect(center: centers[i], size: CGSize(width: height, height: height)), buttons[i].run)
+        }
+    }
+
+    /// Each button buds out of the one before it, the first out of the pill's end.
+    private var buttonCenters: [CGPoint] {
+        let size = body.size
+        var x = body.x.value + direction * (size.width / 2 - size.height / 2)
+        return buds.map { bud in
+            x += direction * bud.value * (gap + height)
+            return CGPoint(x: x, y: body.y.value)
+        }
+    }
+
+    func step(_ dt: Double) -> Bool {
+        for run in clock.advance(dt) { run() }
+        var moved = body.step(dt)
+        moved = reveal.step(dt) || moved
+        for i in buds.indices {
+            moved = buds[i].step(dt) || moved
+            moved = marks[i].step(dt) || moved
+        }
+        let now = text()
+        if now != shown, !leaving, let l = Self.label(icon, now, height) {
+            shown = now
+            label = l
+            // Keep the pill as wide as its label, e.g. when the countdown drops below ten minutes.
+            body.w.to(Self.pillWidth(l, height), 0.4, 0.8)
+            moved = true
+        }
+        return moved
+    }
+
+    func paint(into scene: inout GlassScene) {
+        let size = body.size
+        guard size.width > 0.5 else { return }
+        scene.bodies.append(GlassBody(center: body.center, size: size, group: group, lens: Self.lens))
+        scene.labels.append(GlassLabel(texture: label.0, center: body.center, size: label.1, opacity: min(1, reveal.value * 1.6),
+                                       blur: (1 - reveal.value) * 3))
+        let d = min(size.height, height)
+        for (i, c) in buttonCenters.enumerated() where buds[i].value > 0.005 || marks[i].value > 0.005 {
+            // Melting adds a little to the outline wherever another body's edge comes near, so a button still its full
+            // size, or several stacked, inside the pill's end would bulge the seam. Each one shrinks to nothing as it
+            // folds and grows from nothing as it buds, so it stays clear of the end's edge until it has moved out.
+            let bud = min(max(buds[i].value, 0), 1)
+            let di = d * pow(bud, 0.75)
+            scene.bodies.append(GlassBody(center: c, size: CGSize(width: di, height: di), group: group, lens: Self.lens))
+            let t = buttons[i].label
+            scene.labels.append(GlassLabel(texture: t.0, center: c, size: t.1, opacity: marks[i].value, blur: (1 - marks[i].value) * 3))
         }
     }
 }

@@ -18,12 +18,15 @@ extension ShapeStyle where Self == LinearGradient {
 struct Mascot: View {
     enum Face { case happy, squeeze }
     var face = Face.happy
+    /// Without the ball, the face is drawn in `ink`, to sit on glass.
+    var ball = true
+    var ink = Color.white
 
     var body: some View {
         GeometryReader { g in
             let s = g.size.width / 64
             ZStack {
-                Circle().fill(.brand)
+                if ball { Circle().fill(.brand) }
                 Path { p in
                     switch face {
                     case .happy:
@@ -36,7 +39,7 @@ struct Mascot: View {
                         p.move(to: CGPoint(x: 45 * s, y: 25 * s)); p.addLine(to: CGPoint(x: 37 * s, y: 30 * s)); p.addLine(to: CGPoint(x: 45 * s, y: 35 * s))
                     }
                 }
-                .stroke(Color(red: 0.29, green: 0.07, blue: 0.22), style: StrokeStyle(lineWidth: 3.6 * s, lineCap: .round, lineJoin: .round))
+                .stroke(ball ? Color(red: 0.29, green: 0.07, blue: 0.22) : ink, style: StrokeStyle(lineWidth: 3.6 * s, lineCap: .round, lineJoin: .round))
             }
         }
         .aspectRatio(1, contentMode: .fit)
@@ -57,13 +60,11 @@ struct Tile: View {
     }
 }
 
-/// Capsule button for the break screen and the heads-up card. Liquid Glass on macOS 26, a flat fill before that.
-/// `flat` forces the fill, for buttons that sit on a glass card (glass can't sit on glass).
+/// Capsule button for the break screen. Liquid Glass on macOS 26, a flat fill before that.
 /// `tint` colours the primary action; nil means the brand gradient.
 struct GlassPill: ButtonStyle {
     var prominent = false
     var tint: Color?
-    var flat = false
 
     @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
@@ -73,7 +74,7 @@ struct GlassPill: ButtonStyle {
             .padding(.vertical, 7)
             .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .contentShape(Capsule())
-        if #available(macOS 26, *), !flat {
+        if #available(macOS 26, *) {
             label.glassCapsule(tint: prominent ? (tint ?? .brandPink) : nil)
         } else {
             label
@@ -86,12 +87,10 @@ struct GlassPill: ButtonStyle {
     }
 }
 
-/// Soft shadow that keeps text readable over a bright backdrop. Not for glass controls, which it would muddy.
 extension View {
+    /// Soft shadow that keeps text readable over a bright backdrop. Not for glass controls, which it would muddy.
     func legible() -> some View { shadow(color: .black.opacity(0.65), radius: 3, y: 1) }
-}
 
-extension View {
     /// Liquid Glass capsule on macOS 26 and later; a faint fill before that.
     /// Glass is for the controls floating above the content, so tint only the one primary action.
     @ViewBuilder
