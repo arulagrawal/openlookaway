@@ -209,10 +209,8 @@ private struct SmartPausePane: View {
         .tint(.brandPink)
         AppListSection(key: Key.ignoredMicApps, title: "Apps that never pause breaks",
                        footer: "Dictation apps keep the microphone open all the time. Add them here, or use \"Ignore\" in the menu bar panel while one is pausing breaks.")
-        if video {
-            AppListSection(key: Key.ignoredVideoApps, title: "Apps that aren't video",
-                           footer: "Keep-awake apps hold the display on without playing anything. Add them here so they don't hold breaks back or hide that you've stepped away.")
-        }
+        AppListSection(key: Key.ignoredVideoApps, title: "Apps that aren't video",
+                       footer: "Keep-awake apps hold the display on without playing anything. Add them here so they don't hold breaks back or hide that you've stepped away.")
         Section {
             Picker("Count it as a break after", selection: $idleReset) {
                 ForEach([2, 3, 5, 10, 15], id: \.self) { Text("\($0) minutes away").tag($0) }

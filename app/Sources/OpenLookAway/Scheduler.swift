@@ -120,7 +120,7 @@ final class Scheduler {
     private var customDue: [UUID: (minutes: Int, due: Date)] = [:]
     private var previousApp: NSRunningApplication?
     /// Video, mic and fullscreen checks are slow system calls, so tick reuses their results for a few seconds.
-    private var probed = (video: false, reason: String?.none, at: Date.distantPast)
+    private var probed = (video: System.VideoPlayback.none, reason: String?.none, at: Date.distantPast)
 
     var workSeconds: Int { d.integer(forKey: Key.workMinutes) * 60 }
     var snoozesLeft: Int { max(0, d.integer(forKey: Key.snoozesPerDay) - stats.snoozed) }
@@ -193,14 +193,15 @@ final class Scheduler {
         let probe = Date.now.timeIntervalSince(probed.at) >= 5
         if probe {
             probed.at = .now
-            probed.video = d.bool(forKey: Key.pauseForVideo)
-                && System.videoPlaying(ignoringBrowsers: d.bool(forKey: Key.ignoreBrowserVideo),
-                                       ignored: Set(d.stringArray(forKey: Key.ignoredVideoApps) ?? []))
+            probed.video = System.videoPlayback(ignored: Set(d.stringArray(forKey: Key.ignoredVideoApps) ?? []))
         }
         let video = probed.video
+        let ignoreBrowser = d.bool(forKey: Key.ignoreBrowserVideo)
+        let deferVideo = d.bool(forKey: Key.pauseForVideo)
+            && (video == .app || (video == .browser && !ignoreBrowser))
         let idle = System.idleSeconds()
         // Watching a video leaves the keyboard and mouse alone; that isn't being away.
-        if !video, idle >= Double(d.integer(forKey: Key.idleResetMinutes) * 60) {
+        if !video.isPlaying, idle >= Double(d.integer(forKey: Key.idleResetMinutes) * 60) {
             // They walked away: that was the break. Start fresh when they're back.
             if away == nil {
                 away = Date(timeIntervalSinceNow: -idle)
@@ -217,9 +218,9 @@ final class Scheduler {
             away = nil
             save()
         }
-        if probe { probed.reason = autoPause(video: video) }
+        if probe { probed.reason = autoPause(video: video, deferVideo: deferVideo, ignoreBrowser: ignoreBrowser) }
         let reason = probed.reason
-        if reason == nil && !video { overridingAutoPause = false }
+        if reason == nil && !deferVideo { overridingAutoPause = false }
         if let reason, !overridingAutoPause {
             autoPauseReason = reason
             deferReason = nil
@@ -229,11 +230,11 @@ final class Scheduler {
         autoPauseReason = nil
         // A video keeps the timer counting but holds the break until it stops,
         // so an hour of watching ends in a break straight away.
-        let deferring = video && !overridingAutoPause
+        let deferring = deferVideo && !overridingAutoPause
         deferReason = deferring ? "Watching a video" : nil
         remaining = deferring ? max(remaining - 1, 0) : remaining - 1
 
-        if idle < 60 || video {
+        if idle < 60 || video.isPlaying {
             stats.screenSeconds += 1
             stretch += 1
             stats.longestStretch = max(stats.longestStretch, stretch)
@@ -275,7 +276,7 @@ final class Scheduler {
     }
 
     /// Conditions that freeze the timer. A playing video holds the break back instead, so it beats fullscreen.
-    private func autoPause(video: Bool) -> String? {
+    private func autoPause(video: System.VideoPlayback, deferVideo: Bool, ignoreBrowser: Bool) -> String? {
         micApp = nil
         if d.bool(forKey: Key.pauseForCalls) {
             if let apps = System.appsUsingMic() {
@@ -288,7 +289,10 @@ final class Scheduler {
                 return "In a call"
             }
         }
-        if !video, d.bool(forKey: Key.pauseForFullscreen), System.frontAppIsFullscreen() { return "Fullscreen app" }
+        let allowFullscreenBrowserVideo = video == .browser && d.bool(forKey: Key.pauseForVideo) && ignoreBrowser && System.frontAppIsBrowser()
+        if !deferVideo, !allowFullscreenBrowserVideo, d.bool(forKey: Key.pauseForFullscreen), System.frontAppIsFullscreen() {
+            return "Fullscreen app"
+        }
         return nil
     }
 

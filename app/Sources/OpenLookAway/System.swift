@@ -77,24 +77,41 @@ enum System {
         return ids(ws.urlsForApplications(toOpen: URL(string: "https://example.com")!)).intersection(ids(ws.urlsForApplications(toOpen: .html)))
     }()
 
-    /// True while an app keeps the display awake: video players, browsers playing video, presentations.
+    /// True when the frontmost app is a web browser.
+    static func frontAppIsBrowser() -> Bool {
+        guard let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return false }
+        return browsers.contains(id)
+    }
+
+    enum VideoPlayback: Equatable {
+        case none, browser, app
+
+        var isPlaying: Bool { self != .none }
+    }
+
+    /// Detects whether an app is keeping the display awake (video players, browsers playing video, presentations).
     /// Command-line tools like `caffeinate -d` and the `ignored` bundle IDs (keep-awake apps) don't count.
-    /// With `ignoringBrowsers`, a page playing video (YouTube, a stream) doesn't count either.
-    static func videoPlaying(ignoringBrowsers: Bool, ignored: Set<String>) -> Bool {
+    static func videoPlayback(ignored: Set<String>) -> VideoPlayback {
         var byProcess: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsByProcess(&byProcess) == kIOReturnSuccess,
-              let dict = byProcess?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return false }
-        return dict.contains { pid, assertions in
-            assertions.contains { a in
+              let dict = byProcess?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return .none }
+        var browserPlaying = false
+        for (pid, assertions) in dict {
+            for a in assertions {
                 guard let type = a["AssertType"] as? String,
-                      type == "PreventUserIdleDisplaySleep" || type == "NoDisplaySleepAssertion" else { return false }
+                      type == "PreventUserIdleDisplaySleep" || type == "NoDisplaySleepAssertion" else { continue }
                 let owner = (a["AssertionOnBehalfOfPID"] as? NSNumber)?.int32Value ?? pid.int32Value
                 guard let id = NSRunningApplication(processIdentifier: owner)?.bundleIdentifier,
-                      !ignored.contains(id) else { return false }
+                      !ignored.contains(id) else { continue }
                 // Safari plays video in WebKit helper processes.
-                return !ignoringBrowsers || (!browsers.contains(id) && !id.hasPrefix("com.apple.WebKit"))
+                if browsers.contains(id) || id.hasPrefix("com.apple.WebKit") {
+                    browserPlaying = true
+                } else {
+                    return .app
+                }
             }
         }
+        return browserPlaying ? .browser : .none
     }
 
     /// Locks the screen like the Control Center "Lock Screen" item.
