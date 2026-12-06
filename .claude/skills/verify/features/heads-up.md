@@ -1,0 +1,25 @@
+# Heads-up and countdown
+
+## Sub-features
+- Heads-up: a glass pill under the menu bar with only the countdown. It is light or dark to match the appearance. It appears once per cycle when the break is "Show a heads-up" away (default 1 minute; Never turns it off).
+- Hovering it buds round +1, +5, +15 snooze buttons off its end, away from the screen edge it is pinned to (none when no snoozes are left). They fold back when the pointer leaves.
+- It stays for "Keep it visible for" (default 8 s, at least 3 s), longer while hovered, and leaves once the pointer moves off. Tapping a button snoozes and the pill leaves as a droplet.
+- Countdown: with "Show a countdown next to the cursor for the last 5 seconds" on (default), a "Starting break in N" pill follows the pointer, below and right of it. It replaces a heads-up still showing.
+
+## How to get to it (user POV)
+It appears on its own before a break. Settings, Alerts / Nudges sets position (Top left, Top center, Top right), lead time, visible time and the cursor countdown, and has Preview heads-up.
+
+## Driving it with verify.sh
+```
+P=.claude/skills/verify/scripts/parity/bin        # move and click build on first record.sh run
+$P/move 300 500 300 700 0.1                       # park the pointer away from the pill first
+$S launch dark "Alerts / Nudges" -showHeadsUp YES; $S shot headsup top     # pill only
+$P/move 300 700 864 88 0.4; sleep 0.8; $S shot headsup-hover top            # +1 +5 +15 beside it
+$P/move 864 88 300 700 0.3; sleep 1.5; $S shot headsup-left top             # gone (after the visible time)
+```
+`move x0 y0 x1 y1 seconds` glides the pointer in top-left screen points; the pill sits at x = screen centre, y = menu bar height + 54 with the default centre position. A single jump does not count as hover; glide onto it. For the other edges, `defaults write com.yoelgal.openlookaway.test alertPosition -int 0` (left) or `2` (right) before launch.
+Countdown: `$S launch dark "Sounds" -showFollower YES` then `$S shot follower full`. Expect the pill just below and right of the pointer.
+
+## Gotchas
+- `-showFollower` shows the full remaining time ("Starting break in 1197"), not the last 5 seconds. That number is expected for a debug flag.
+- While a heads-up or countdown is up, nudges and custom reminders wait.
