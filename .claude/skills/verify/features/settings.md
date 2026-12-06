@@ -3,6 +3,8 @@
 ## Sub-features
 Eight panes in a sidebar: General, then Focus & Wellbeing (Screen Breaks, Smart Pause, Wellness Reminders), Behavior & Feedback (Alerts / Nudges, Sounds, Break Screen), OpenLookAway (About).
 
+General also has the Screen Recording row: "Allowed" with a check, or an "Allow…" button. Controls use native macOS grouped-form buttons, with brand pink accents for toggles, sliders and selections.
+
 ## How to get to it (user POV)
 The gear at the top right of the menu panel, or Cmd+, while the panel is open.
 
