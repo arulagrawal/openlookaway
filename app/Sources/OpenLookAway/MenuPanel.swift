@@ -51,9 +51,7 @@ struct MenuPanel: View {
         }
         .padding(16)
         .frame(width: 300)
-        // The popover's light material turns mid-grey over a dark wallpaper, which leaves dark text
-        // and the grey secondary labels hard to read. A wash of white keeps it light.
-        .background(scheme == .light ? Color.white.opacity(0.6) : .clear)
+        .modifier(LegacyWash(scheme: scheme))
     }
 
     private var now: some View {
@@ -89,7 +87,8 @@ struct MenuPanel: View {
                     }
                     Button { s.resumeAnyway() } label: { Text("Resume anyway").frame(maxWidth: .infinity) }
                 }
-                .buttonStyle(Secondary())
+                .buttonStyle(PanelButton())
+                .glassGroup()
                 .lineLimit(1)
             }
 
@@ -97,7 +96,7 @@ struct MenuPanel: View {
                 closePanel()
                 s.startBreak()
             } label: { Text("Take a break now").frame(maxWidth: .infinity) }
-            .buttonStyle(GlassPill(prominent: true))
+            .buttonStyle(PanelButton(tint: .brandPink))
 
             HStack(spacing: 8) {
                 if s.isPaused {
@@ -116,11 +115,12 @@ struct MenuPanel: View {
                     .font(.system(size: 13, weight: .medium))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 7)
-                    .background(.primary.opacity(0.08), in: Capsule())
+                    .glassCapsule()
                 }
                 Button { s.skipNext() } label: { Text("Skip next").frame(maxWidth: .infinity) }
             }
-            .buttonStyle(Secondary())
+            .buttonStyle(PanelButton())
+            .glassGroup()
         }
     }
 
@@ -132,13 +132,25 @@ struct MenuPanel: View {
 
 }
 
-private struct Secondary: ButtonStyle {
+/// Controls in the panel. On macOS 26 they're Liquid Glass; `tint` marks the one primary action.
+private struct PanelButton: ButtonStyle {
+    var tint: Color?
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13, weight: .medium))
+            .font(.system(size: 13, weight: tint == nil ? .medium : .semibold))
+            .foregroundStyle(tint == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
             .padding(.vertical, 7)
-            .background(.primary.opacity(configuration.isPressed ? 0.16 : 0.08), in: Capsule())
+            .glassCapsule(tint: tint, pressed: configuration.isPressed)
             .contentShape(Capsule())
+    }
+}
+
+/// Before macOS 26 the popover's light material turns mid-grey over a dark wallpaper, which leaves
+/// dark text hard to read. A wash of white keeps it light. Liquid Glass handles its own legibility.
+private struct LegacyWash: ViewModifier {
+    let scheme: ColorScheme
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) { content } else { content.background(scheme == .light ? Color.white.opacity(0.6) : .clear) }
     }
 }
 
