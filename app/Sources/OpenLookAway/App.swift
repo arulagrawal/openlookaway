@@ -116,6 +116,9 @@ final class StatusItemController: NSObject, NSApplicationDelegate, NSPopoverDele
                 closePanel: { [weak self] in self?.popover.performClose(nil) },
                 showSettings: { [weak self] in self?.showSettings() }))
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            // Glass draws its washed-out inactive look until its window is key, which otherwise waits for a click.
+            NSApp.activate(ignoringOtherApps: true)
+            popover.contentViewController?.view.window?.makeKey()
         }
     }
 
