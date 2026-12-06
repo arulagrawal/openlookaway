@@ -5,7 +5,6 @@ struct MenuPanel: View {
     let s: Scheduler
     let updater: Updater
     @ViewState var tab = 0
-    @Environment(\.colorScheme) private var scheme
     var closePanel: () -> Void = {}
     var showSettings: () -> Void = {}
 
@@ -51,7 +50,6 @@ struct MenuPanel: View {
         }
         .padding(16)
         .frame(width: 300)
-        .modifier(LegacyWash(scheme: scheme))
     }
 
     private var now: some View {
@@ -142,15 +140,6 @@ private struct PanelButton: ButtonStyle {
             .padding(.vertical, 7)
             .glassCapsule(tint: tint, pressed: configuration.isPressed)
             .contentShape(Capsule())
-    }
-}
-
-/// Before macOS 26 the popover's light material turns mid-grey over a dark wallpaper, which leaves
-/// dark text hard to read. A wash of white keeps it light. Liquid Glass handles its own legibility.
-private struct LegacyWash: ViewModifier {
-    let scheme: ColorScheme
-    func body(content: Content) -> some View {
-        if #available(macOS 26, *) { content } else { content.background(scheme == .light ? Color.white.opacity(0.6) : .clear) }
     }
 }
 

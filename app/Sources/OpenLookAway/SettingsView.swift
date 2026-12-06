@@ -621,22 +621,41 @@ private struct ChoiceCards: View {
         HStack(alignment: .top, spacing: 12) {
             ForEach(options, id: \.tag) { o in
                 Button { selection = o.tag } label: {
-                    VStack(spacing: 6) {
+                    Card(selected: selection == o.tag) {
                         o.preview
                             .frame(height: 70)
                             .frame(maxWidth: .infinity)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
-                            .padding(3)
-                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selection == o.tag ? Color.accentColor : .clear, lineWidth: 3))
+                    } caption: {
                         Text(o.title).font(.system(size: 12, weight: selection == o.tag ? .semibold : .regular))
                         if let s = o.subtitle { Text(s).font(.system(size: 11)).foregroundStyle(.secondary) }
                     }
-                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// Preview with a selection ring, and a faint ring on hover so it reads as clickable.
+    private struct Card<Preview: View, Caption: View>: View {
+        let selected: Bool
+        @ViewBuilder var preview: Preview
+        @ViewBuilder var caption: Caption
+        @ViewState private var hovering = false
+
+        var body: some View {
+            VStack(spacing: 6) {
+                preview
+                    .padding(3)
+                    .overlay(RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(selected ? Color.accentColor : .primary.opacity(hovering ? 0.25 : 0), lineWidth: 3))
+                caption
+            }
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+        }
     }
 }
 
