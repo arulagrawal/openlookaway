@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Screen Recording lets a reminder ripple the screen behind it.
