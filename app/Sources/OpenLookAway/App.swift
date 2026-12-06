@@ -8,13 +8,16 @@ struct OpenLookAwayApp: App {
 
     init() {
         Snapshots.runIfRequested()
-        // First launch: start at login and say hello, since menu bar apps are otherwise invisible.
-        if !UserDefaults.standard.bool(forKey: "launched") {
+        // First launch: start at login and open onboarding, which asks for Screen Recording and then says where the
+        // app lives, since menu bar apps are otherwise invisible. `-showOnboarding YES` opens it again.
+        let first = !UserDefaults.standard.bool(forKey: "launched")
+        if first {
             UserDefaults.standard.set(true, forKey: "launched")
             try? SMAppService.mainApp.register()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                HUD.toast("OpenLookAway is running in your menu bar")
-            }
+        }
+        if first || UserDefaults.standard.bool(forKey: "showOnboarding") {
+            // Later than `-openSettings`, so a test launch that opens both shows this one on top.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { Onboarding.show() }
         }
     }
 

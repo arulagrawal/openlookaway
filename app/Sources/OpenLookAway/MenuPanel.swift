@@ -11,42 +11,38 @@ struct MenuPanel: View {
     var body: some View {
         VStack(spacing: 16) {
             ZStack {
-                Picker("", selection: $tab) {
-                    Text("Now").tag(0)
-                    Text("Stats").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 140)
+                SegmentedTabs(selection: $tab, titles: ["Now", "Stats"])
                 HStack {
                     Spacer()
-                    Button {
+                    PanelIconButton(symbol: "gearshape.fill") {
                         closePanel()
                         showSettings()
                         NSApp.activate(ignoringOtherApps: true)
-                    } label: { Image(systemName: "gearshape.fill").font(.system(size: 14)) }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    }
                     .keyboardShortcut(",")
+                    .help("Settings")
                 }
             }
 
             if tab == 0 { now } else { StatsView(stats: s.stats) }
 
-            HStack {
-                Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).keyboardShortcut("q")
-                Spacer()
-                if let v = updater.available {
-                    Button(updater.installing ? "Updating…" : "Update to \(v)") { updater.install() }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Color.brandPink)
-                        .disabled(updater.installing)
-                } else {
-                    Text("v\(updater.current)")
+            VStack(spacing: 10) {
+                Divider().opacity(0.5)
+                HStack {
+                    Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).keyboardShortcut("q")
+                    Spacer()
+                    if let v = updater.available {
+                        Button(updater.installing ? "Updating…" : "Update to \(v)") { updater.install() }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color.brandPink)
+                            .disabled(updater.installing)
+                    } else {
+                        Text("v\(updater.current)")
+                    }
                 }
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
             }
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
         }
         .padding(16)
         .frame(width: 300)
@@ -61,18 +57,22 @@ struct MenuPanel: View {
                     .stroke(AngularGradient(colors: [.brandPink, .brandOrange, .brandPink], center: .center),
                             style: StrokeStyle(lineWidth: 8, lineCap: .round))
                     .rotationEffect(.degrees(-90))
+                    .shadow(color: .brandPink.opacity(0.22), radius: 8)
                     // No animation: it moves a fraction of a degree a second, and animating that redraws every frame.
                 VStack(spacing: 2) {
                     if s.phase == .onBreak {
                         Text("On a break").font(.system(size: 18, weight: .semibold))
                     } else {
-                        Text(clock(s.remaining)).font(.system(size: 28, weight: .semibold)).monospacedDigit()
+                        Text(clock(s.remaining))
+                            .font(.system(size: 30, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
                         Text(s.isPaused || s.autoPauseReason != nil ? "paused" : "until your next break")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
-            .frame(width: 140, height: 140)
+            .frame(width: 142, height: 142)
             .opacity(s.isPaused || s.autoPauseReason != nil ? 0.5 : 1)
 
             if s.isPaused || s.autoPauseReason != nil || s.deferReason != nil {
@@ -85,40 +85,45 @@ struct MenuPanel: View {
                     }
                     Button { s.resumeAnyway() } label: { Text("Resume anyway").frame(maxWidth: .infinity) }
                 }
-                .buttonStyle(PanelButton())
-                .glassGroup()
+                .buttonStyle(GlassPill())
+                .glassGroup(spacing: 8)
                 .lineLimit(1)
             }
 
-            Button {
-                closePanel()
-                s.startBreak()
-            } label: { Text("Take a break now").frame(maxWidth: .infinity) }
-            .buttonStyle(PanelButton(tint: .brandPink))
+            VStack(spacing: 8) {
+                Button {
+                    closePanel()
+                    s.startBreak()
+                } label: { Text("Take a break now").frame(maxWidth: .infinity) }
+                .buttonStyle(GlassPill(prominent: true))
 
-            HStack(spacing: 8) {
-                if s.isPaused {
-                    Button { s.resume() } label: { Text("Resume").frame(maxWidth: .infinity) }
-                } else {
-                    Menu {
-                        Button("30 minutes") { s.pause(minutes: 30) }
-                        Button("1 hour") { s.pause(minutes: 60) }
-                        Button("2 hours") { s.pause(minutes: 120) }
-                        Divider()
-                        Button("Until I resume") { s.pause(minutes: nil) }
-                    } label: { Text("Pause") }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .font(.system(size: 13, weight: .medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
-                    .glassCapsule()
+                HStack(spacing: 8) {
+                    if s.isPaused {
+                        Button { s.resume() } label: { Text("Resume").frame(maxWidth: .infinity) }
+                    } else {
+                        Menu {
+                            Button("30 minutes") { s.pause(minutes: 30) }
+                            Button("1 hour") { s.pause(minutes: 60) }
+                            Button("2 hours") { s.pause(minutes: 120) }
+                            Divider()
+                            Button("Until I resume") { s.pause(minutes: nil) }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("Pause")
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .opacity(0.6)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .menuStyle(.button)
+                        .menuIndicator(.hidden)
+                    }
+                    Button { s.skipNext() } label: { Text("Skip next").frame(maxWidth: .infinity) }
                 }
-                Button { s.skipNext() } label: { Text("Skip next").frame(maxWidth: .infinity) }
+                .buttonStyle(GlassPill())
+                .glassGroup(spacing: 8)
             }
-            .buttonStyle(PanelButton())
-            .glassGroup()
         }
     }
 
@@ -126,20 +131,60 @@ struct MenuPanel: View {
         guard s.phase == .working, s.workSeconds > 0 else { return 1 }
         return Double(max(s.remaining, 0)) / Double(s.workSeconds)
     }
-
-
 }
 
-/// Controls in the panel. On macOS 26 they're Liquid Glass; `tint` marks the one primary action.
-private struct PanelButton: ButtonStyle {
-    var tint: Color?
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: tint == nil ? .medium : .semibold))
-            .foregroundStyle(tint == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
-            .padding(.vertical, 7)
-            .glassCapsule(tint: tint, pressed: configuration.isPressed)
-            .contentShape(Capsule())
+private struct SegmentedTabs: View {
+    @Binding var selection: Int
+    let titles: [String]
+    @Namespace private var slot
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(titles.indices, id: \.self) { i in
+                let selected = selection == i
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) { selection = i }
+                } label: {
+                    Text(titles[i])
+                        .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? .primary : .secondary)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 5)
+                        .background {
+                            if selected {
+                                Capsule()
+                                    .fill(.background.opacity(0.001))
+                                    .glassCapsule()
+                                    .matchedGeometryEffect(id: "slot", in: slot)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(Capsule().fill(.primary.opacity(0.07)))
+    }
+}
+
+private struct PanelIconButton: View {
+    let symbol: String
+    let action: () -> Void
+    @ViewState private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13))
+                .foregroundStyle(hovering ? .primary : .secondary)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(.primary.opacity(hovering ? 0.08 : 0)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }
 
@@ -154,6 +199,7 @@ struct StatsView: View {
                 Gauge(fraction: Double(stats.score) / 100)
                     .stroke(LinearGradient(colors: [.brandPink, .brandOrange], startPoint: .leading, endPoint: .trailing),
                             style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                    .shadow(color: .brandPink.opacity(0.22), radius: 6)
                 Text("\(stats.score)").font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
             }
             .frame(width: 150, height: 80)
@@ -204,7 +250,8 @@ struct StatsView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+            .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.06), lineWidth: 0.5))
         }
     }
 

@@ -80,6 +80,7 @@ struct SettingsView: View {
 private struct GeneralPane: View {
     @AppStorage(Key.showTimerInMenuBar) private var showTimer = true
     @ViewState private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @ViewState private var capture = ScreenRecording.allowed
 
     var body: some View {
         Section {
@@ -89,6 +90,21 @@ private struct GeneralPane: View {
                 }
             Toggle("Show countdown in the menu bar", isOn: $showTimer)
         }
+        .tint(.brandPink)
+        Section {
+            LabeledContent("Screen Recording") {
+                if capture {
+                    Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                } else {
+                    Button("Allow…") { ScreenRecording.request() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.brandPink)
+                }
+            }
+        } footer: {
+            Footnote("Reminders refract and ripple the screen behind them, which needs Screen Recording. Nothing is recorded, saved or sent.")
+        }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in capture = ScreenRecording.allowed }
         Section {
             LabeledContent("Updates") {
                 Button("Check for Updates…") { Updater.shared.checkInteractively() }
@@ -129,7 +145,7 @@ private struct BreaksPane: View {
             }
         }
         Section {
-            Toggle("Exercise instead of resting", isOn: $exercise)
+            Toggle("Exercise instead of resting", isOn: $exercise).tint(.brandPink)
             if exercise { TextField("Exercise", text: $exerciseName, prompt: Text("pull-ups")) }
         } footer: {
             Footnote("Breaks turn orange and wait for you to finish your reps. There's no timer; click Done when you're back.")
@@ -150,7 +166,7 @@ private struct BreaksPane: View {
                 Text("Skips the break").tag(0)
                 Text("Snoozes for 5 minutes").tag(1)
             }
-            Toggle("Lock my Mac when a break starts", isOn: $lockOnBreak)
+            Toggle("Lock my Mac when a break starts", isOn: $lockOnBreak).tint(.brandPink)
         }
     }
 }
@@ -190,6 +206,7 @@ private struct SmartPausePane: View {
         } footer: {
             Footnote("Calls are detected when any app is using your microphone. Video playback is detected when an app keeps your display awake; the timer keeps counting and an overdue break starts as soon as the video stops. Leave out web browsers to still get breaks while watching YouTube.")
         }
+        .tint(.brandPink)
         AppListSection(key: Key.ignoredMicApps, title: "Apps that never pause breaks",
                        footer: "Dictation apps keep the microphone open all the time. Add them here, or use \"Ignore\" in the menu bar panel while one is pausing breaks.")
         if video {
@@ -226,9 +243,11 @@ private struct AppListSection: View {
                     Text(app.name)
                     Spacer()
                     Button("Remove") { save(ids.filter { $0 != app.id }) }
+                        .buttonStyle(.bordered)
                 }
             }
             Button("Add App…", action: add)
+                .buttonStyle(.bordered)
         } header: {
             Text(title)
         } footer: {
@@ -269,8 +288,6 @@ private struct WellnessPane: View {
     @AppStorage(Key.blinkMinutes) private var blink = 0
     @AppStorage(Key.postureMinutes) private var posture = 30
     @AppStorage(Key.customReminders) private var json = "[]"
-    @AppStorage(Key.rippleScreen) private var ripple = true
-    @AppStorage("askedScreenCapture") private var asked = false
 
     private var reminders: Binding<[CustomReminder]> {
         Binding(get: { CustomReminder.decode(json) }, set: { json = CustomReminder.encode($0) })
@@ -294,39 +311,21 @@ private struct WellnessPane: View {
             Footnote("A small animated nudge appears for a few seconds, then gets out of your way.")
         }
         Section {
-            HStack {
-                Button("Preview posture") { HUD.nudge(.posture) }
-                Button("Preview blink") { HUD.nudge(.blink) }
+            HStack(spacing: 10) {
+                Button { HUD.nudge(.posture) } label: { Label("Preview posture", systemImage: "play.fill") }
+                Button { HUD.nudge(.blink) } label: { Label("Preview blink", systemImage: "play.fill") }
             }
+            .buttonStyle(.bordered)
         }
         Section {
             ForEach(reminders) { $r in ReminderEditor(reminder: $r) { reminders.wrappedValue.removeAll { $0.id == r.id } } }
-            Button("Create New") { reminders.wrappedValue.append(CustomReminder()) }
+            Button { reminders.wrappedValue.append(CustomReminder()) } label: { Label("Create New", systemImage: "plus") }
+                .buttonStyle(.bordered)
                 .disabled(reminders.wrappedValue.count >= CustomReminder.limit)
         } header: {
             Text("Custom Reminders")
         } footer: {
             Footnote("Up to \(CustomReminder.limit). A sticky reminder stays until you press Done, and shrinks to a small orb if another reminder appears.")
-        }
-        Section {
-            Toggle("Ripple the screen when reminders appear", isOn: $ripple)
-            if ripple, !CGPreflightScreenCaptureAccess() {
-                Button("Allow Screen Recording…", action: allowCapture)
-            }
-        } footer: {
-            Footnote(ripple && !CGPreflightScreenCaptureAccess()
-                     ? "The ripple and the glass's lens bend the screen behind a reminder, so they need Screen Recording. Until it's allowed, reminders use plain dark glass."
-                     : "Reminders bend the screen behind them as they appear.")
-        }
-    }
-
-    /// The first request shows the system prompt; after that macOS stays quiet, so open the setting instead.
-    private func allowCapture() {
-        if asked, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
-        } else {
-            asked = true
-            CGRequestScreenCaptureAccess()
         }
     }
 }
@@ -353,10 +352,13 @@ private struct ReminderEditor: View {
                 ForEach(SoundsPane.sounds, id: \.self) { Text($0).tag(Optional($0)) }
             }
             .onChange(of: reminder.sound) { _, name in if let name { Scheduler.shared.playSound(name) } }
-            Toggle("Stay until I press Done", isOn: $reminder.sticky)
+            Toggle("Stay until I press Done", isOn: $reminder.sticky).tint(.brandPink)
             HStack {
-                Button("Preview") { HUD.remind(reminder) }
+                Button { HUD.remind(reminder) } label: { Label("Preview", systemImage: "play.fill") }
+                    .buttonStyle(.bordered)
+                Spacer()
                 Button("Delete", role: .destructive, action: remove)
+                    .buttonStyle(.bordered)
             }
         } label: {
             Label(reminder.title.isEmpty ? "Untitled" : reminder.title, systemImage: reminder.symbol)
@@ -388,10 +390,11 @@ private struct AlertsPane: View {
                     ForEach([5, 8, 15, 30], id: \.self) { Text("\($0) seconds").tag($0) }
                 }
             }
-            Toggle("Show a countdown next to the cursor for the last 5 seconds", isOn: $floating)
+            Toggle("Show a countdown next to the cursor for the last 5 seconds", isOn: $floating).tint(.brandPink)
         }
         Section {
-            Button("Preview heads-up") { HUD.headsUp(Scheduler.shared) }
+            Button { HUD.headsUp(Scheduler.shared) } label: { Label("Preview heads-up", systemImage: "play.fill") }
+                .buttonStyle(.bordered)
         }
     }
 }
@@ -405,7 +408,12 @@ private struct PositionPreview: View {
             } else {
                 LinearGradient(colors: [.blue, .cyan], startPoint: .top, endPoint: .bottom)
             }
-            RoundedRectangle(cornerRadius: 4).fill(.black.opacity(0.7)).frame(width: 46, height: 18).padding(6)
+            Capsule()
+                .fill(.black.opacity(0.78))
+                .overlay(Capsule().strokeBorder(.white.opacity(0.45), lineWidth: 0.75))
+                .frame(width: 44, height: 15)
+                .shadow(color: .black.opacity(0.35), radius: 3, y: 1.5)
+                .padding(7)
         }
         .clipped()
     }
@@ -421,8 +429,8 @@ private struct SoundsPane: View {
 
     var body: some View {
         Section {
-            Toggle("Play a sound when the break begins", isOn: $start)
-            Toggle("Play a sound when the break ends", isOn: $end)
+            Toggle("Play a sound when the break begins", isOn: $start).tint(.brandPink)
+            Toggle("Play a sound when the break ends", isOn: $end).tint(.brandPink)
             Picker("Sound", selection: $name) {
                 ForEach(Self.sounds, id: \.self) { Text($0).tag($0) }
             }
@@ -431,6 +439,7 @@ private struct SoundsPane: View {
                 HStack {
                     Image(systemName: "speaker.fill").foregroundStyle(.secondary)
                     Slider(value: $volume, in: 0...1) { editing in if !editing { Scheduler.shared.playSound() } }
+                        .tint(.brandPink)
                     Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
                 }
                 .frame(width: 220)
@@ -477,14 +486,14 @@ private struct BreakScreenPane: View {
                 BlurRadiusControl(radius: background == 0 ? $wallpaperSigma : $customRadius)
                     .id(background)
             }
-            Toggle("Show windows behind the break", isOn: $showWindows)
+            Toggle("Show windows behind the break", isOn: $showWindows).tint(.brandPink)
             if showWindows {
                 appearanceSlider("Window blur strength", value: $windowBlur, range: 0...1, step: 0.05,
                                  readout: windowBlur.formatted(.percent.precision(.fractionLength(0))))
                 appearanceSlider("Background opacity", value: $backgroundOpacity, range: 0...1, step: 0.05,
                                  readout: backgroundOpacity.formatted(.percent.precision(.fractionLength(0))))
             }
-            Toggle("Show clock on break screen", isOn: $showClock)
+            Toggle("Show clock on break screen", isOn: $showClock).tint(.brandPink)
         } header: {
             Text("Background")
         } footer: {
@@ -513,6 +522,7 @@ private struct BreakScreenPane: View {
                 }
             }
             Button("Add Message") { messages.append("Look out of the window for a moment"); save() }
+                .buttonStyle(.bordered)
         } header: {
             Text("Custom messages")
         } footer: {
@@ -520,7 +530,8 @@ private struct BreakScreenPane: View {
         }
         .onAppear { messages = stored.split(separator: "\n").map(String.init) }
         Section {
-            Button("Preview break screen") { Scheduler.shared.startBreak() }
+            Button { Scheduler.shared.startBreak() } label: { Label("Preview break screen", systemImage: "play.fill") }
+                .buttonStyle(.bordered)
         }
     }
 
@@ -528,6 +539,7 @@ private struct BreakScreenPane: View {
                                   step: Double, readout: String) -> some View {
         LabeledContent(title) {
             Slider(value: value, in: range, step: step)
+                .tint(.brandPink)
                 .accessibilityLabel(title)
                 .accessibilityValue(readout)
                 .frame(width: 150)
@@ -581,7 +593,7 @@ private struct ProfileSliders: View {
     private func row(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
         LabeledContent(title) {
             HStack {
-                Slider(value: value, in: range).accessibilityLabel(title)
+                Slider(value: value, in: range).tint(.brandPink).accessibilityLabel(title)
                 Text(value.wrappedValue.formatted(.percent.precision(.fractionLength(0))))
                     .monospacedDigit().frame(width: 50, alignment: .trailing)
             }.frame(width: 220)
@@ -599,6 +611,7 @@ private struct BlurRadiusControl: View {
         LabeledContent("Blur radius") {
             HStack {
                 Slider(value: $radius, in: 0...120)
+                    .tint(.brandPink)
                     .accessibilityLabel("Image blur radius").frame(width: 135)
                 TextField("Image blur radius", text: $draft)
                     .labelsHidden().textFieldStyle(.roundedBorder)
@@ -659,10 +672,13 @@ private struct AboutPane: View {
                 Text("Version \(Updater.shared.current)").foregroundStyle(.secondary)
                 Text("A free, open-source break reminder for your Mac. MIT licensed.")
                     .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                HStack {
+                HStack(spacing: 12) {
                     Button("Check for Updates…") { Updater.shared.checkInteractively() }
+                        .buttonStyle(.bordered)
                     Link("GitHub", destination: URL(string: "https://github.com/\(Updater.repo)")!)
+                        .foregroundStyle(Color.brandPink)
                     Link("Website", destination: URL(string: "https://lookaway.yoelgal.com")!)
+                        .foregroundStyle(Color.brandPink)
                 }
                 .padding(.top, 6)
                 Text("Inspired by LookAway (lookaway.com). Not affiliated.").font(.caption).foregroundStyle(.tertiary).padding(.top, 8)
@@ -696,7 +712,9 @@ private struct ChoiceCards: View {
                             .frame(maxWidth: .infinity)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                     } caption: {
-                        Text(o.title).font(.system(size: 12, weight: selection == o.tag ? .semibold : .regular))
+                        Text(o.title)
+                            .font(.system(size: 12, weight: selection == o.tag ? .semibold : .regular))
+                            .foregroundStyle(selection == o.tag ? .primary : .secondary)
                         if let s = o.subtitle { Text(s).font(.system(size: 11)).foregroundStyle(.secondary) }
                     }
                 }
@@ -716,9 +734,9 @@ private struct ChoiceCards: View {
         var body: some View {
             VStack(spacing: 6) {
                 preview
-                    .padding(3)
+                    .padding(2.5)
                     .overlay(RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(selected ? Color.accentColor : .primary.opacity(hovering ? 0.25 : 0), lineWidth: 3))
+                        .strokeBorder(selected ? Color.brandPink : .primary.opacity(hovering ? 0.25 : 0), lineWidth: 2.5))
                 caption
             }
             .contentShape(Rectangle())
