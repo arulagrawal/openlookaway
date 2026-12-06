@@ -60,30 +60,43 @@ struct Tile: View {
     }
 }
 
-/// Capsule button for the break screen. Liquid Glass on macOS 26, a flat fill before that.
-/// `tint` colours the primary action; nil means the brand gradient.
+/// Capsule button for floating panels and overlays. Native Liquid Glass on macOS 26+, a subtle capsule fill before that.
+/// `tint` colours the primary action; nil defaults to the brand pink when `prominent` is true.
 struct GlassPill: ButtonStyle {
     var prominent = false
     var tint: Color?
 
-    @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
+        GlassPillBody(configuration: configuration, prominent: prominent, tint: tint)
+    }
+}
+
+private struct GlassPillBody: View {
+    let configuration: ButtonStyleConfiguration
+    let prominent: Bool
+    let tint: Color?
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
         let label = configuration.label
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: 13, weight: prominent ? .semibold : .medium))
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
             .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .contentShape(Capsule())
-        if #available(macOS 26, *) {
-            label.glassCapsule(tint: prominent ? (tint ?? .brandPink) : nil)
-        } else {
-            label
-                .background {
-                    if prominent { Capsule().fill(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.brand)) }
-                    else { Capsule().fill(.primary.opacity(configuration.isPressed ? 0.24 : 0.12)) }
-                }
-                .opacity(configuration.isPressed ? 0.85 : 1)
+        Group {
+            if #available(macOS 26, *) {
+                label.glassCapsule(tint: prominent ? (tint ?? .brandPink) : nil)
+            } else {
+                label
+                    .background {
+                        if prominent { Capsule().fill(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.brand)) }
+                        else { Capsule().fill(.primary.opacity(configuration.isPressed ? 0.24 : 0.12)) }
+                    }
+                    .opacity(configuration.isPressed ? 0.85 : 1)
+            }
         }
+        .opacity(enabled ? 1 : 0.45)
     }
 }
 
@@ -108,6 +121,26 @@ extension View {
     @ViewBuilder
     func glassGroup(spacing: CGFloat = 8) -> some View {
         if #available(macOS 26, *) { GlassEffectContainer(spacing: spacing) { self } } else { self }
+    }
+}
+
+/// Label ink for glass. Dark glass gets white labels with a warm glow. Light glass gets soft charcoal labels with a
+/// faint white halo that lifts them off the frost, the way system vibrancy does.
+struct GlassInk: ViewModifier {
+    let size: CGFloat
+    let light: Bool
+
+    func body(content: Content) -> some View {
+        if light {
+            content
+                .foregroundStyle(Color(red: 0.16, green: 0.16, blue: 0.19).opacity(0.88))
+                .shadow(color: .white.opacity(0.7), radius: size * 0.18)
+        } else {
+            content
+                .foregroundStyle(.white)
+                .shadow(color: Color(red: 1, green: 0.38, blue: 0.46).opacity(0.85), radius: size * 0.5)
+                .shadow(color: Color(red: 1, green: 0.55, blue: 0.6).opacity(0.35), radius: size * 0.12)
+        }
     }
 }
 

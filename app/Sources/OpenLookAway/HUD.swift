@@ -192,8 +192,6 @@ struct FollowerPill: View {
 final class HeadsUpActor: StageActor {
     private let height: CGFloat = 52
     private let gap: CGFloat = 10
-    /// It sits just under the menu bar, and a full-strength rim would bend that bright strip into a line along its top.
-    private static let lens = 0.4
     private let icon: AnyView?
     private let text: () -> String
     private let buttons: [(label: (MTLTexture, CGSize), run: () -> Void)]
@@ -346,7 +344,7 @@ final class HeadsUpActor: StageActor {
     func paint(into scene: inout GlassScene) {
         let size = body.size
         guard size.width > 0.5 else { return }
-        scene.bodies.append(GlassBody(center: body.center, size: size, group: group, lens: Self.lens))
+        scene.bodies.append(GlassBody(center: body.center, size: size, group: group))
         scene.labels.append(GlassLabel(texture: label.0, center: body.center, size: label.1, opacity: min(1, reveal.value * 1.6),
                                        blur: (1 - reveal.value) * 3))
         let d = min(size.height, height)
@@ -356,7 +354,7 @@ final class HeadsUpActor: StageActor {
             // folds and grows from nothing as it buds, so it stays clear of the end's edge until it has moved out.
             let bud = min(max(buds[i].value, 0), 1)
             let di = d * pow(bud, 0.75)
-            scene.bodies.append(GlassBody(center: c, size: CGSize(width: di, height: di), group: group, lens: Self.lens))
+            scene.bodies.append(GlassBody(center: c, size: CGSize(width: di, height: di), group: group))
             let t = buttons[i].label
             scene.labels.append(GlassLabel(texture: t.0, center: c, size: t.1, opacity: marks[i].value, blur: (1 - marks[i].value) * 3))
         }

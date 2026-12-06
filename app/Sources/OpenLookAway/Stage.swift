@@ -76,8 +76,8 @@ struct Timeline {
     }
 }
 
-/// One full-screen, click-through panel that hosts every reminder and nudge. Glass is drawn with Metal so it can refract
-/// a capture of the screen behind it, the way Liquid Glass can't in a panel that never becomes key.
+/// One full-screen, click-through panel that hosts every reminder and nudge. Glass is drawn with Metal so pills and
+/// ripples can refract a capture of the screen behind them, the way Liquid Glass can't in a panel that never becomes key.
 @MainActor
 final class Stage: NSObject {
     static let shared = Stage()
@@ -93,7 +93,7 @@ final class Stage: NSObject {
     /// Bumped whenever something starts moving, so an older capture can't land over a newer one.
     private var generation = 0
     private var capturing = false
-    /// New actors wait this long at most for a fresh capture, so they never start flat and then snap to refracted.
+    /// New actors wait this long at most for a fresh capture, so a ripple never starts flat and then snaps to bent.
     private var holdUntil = Date.distantPast
     private var refreshTimer: Timer?
 
@@ -144,8 +144,8 @@ final class Stage: NSObject {
         let track: (NSEvent) -> Void = { [weak self] _ in self?.updateHitTesting() }
         monitors = [NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: track) as Any,
                     NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { track($0); return $0 } as Any]
-        // The orb can sit for a long while; keep what it refracts roughly current.
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+        // Keep the captured backdrop fresh while an idle pill or orb sits on screen.
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshIdle() }
         }
     }
@@ -225,17 +225,14 @@ final class Stage: NSObject {
 
     // MARK: Backdrop
 
-    /// The ripple and lens need the pixels behind the stage. They're only captured when the user allowed Screen
-    /// Recording and left the ripple on; otherwise the glass is drawn without refraction.
     /// Glass and labels follow the app's appearance, which tracks the system unless `-appearance` overrides it.
     static var light: Bool { NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua }
 
-    static var refracts: Bool {
-        UserDefaults.standard.bool(forKey: Key.rippleScreen) && CGPreflightScreenCaptureAccess()
-    }
+    /// Glass pills and arrival ripples refract the screen behind the stage, which needs Screen Recording access.
+    static var refracts: Bool { CGPreflightScreenCaptureAccess() }
 
     /// Captures the whole screen before something new moves, since it may travel anywhere. The clock holds briefly
-    /// for it, so nothing starts flat and then snaps to refracted.
+    /// for it, so glass never starts flat and then snaps to refracted.
     private func recapture() {
         guard panel != nil, Self.refracts else { backdrop = nil; return }
         generation += 1
@@ -243,15 +240,11 @@ final class Stage: NSObject {
         capture(CGRect(origin: .zero, size: screenFrame.size))
     }
 
-    /// While everything rests, refreshes only the part of the screen behind the scene.
+    /// While everything rests, refreshes the full-screen backdrop so hovering or expanding never samples past a cropped rect.
     private func refreshIdle() {
         guard Self.refracts else { backdrop = nil; return }
         guard panel != nil, link?.isPaused == true, !capturing else { return }
-        var scene = GlassScene()
-        for a in actors { a.paint(into: &scene) }
-        let rect = scene.bounds.intersection(CGRect(origin: .zero, size: screenFrame.size)).integral
-        guard !rect.isNull, !rect.isEmpty else { return }
-        capture(rect)
+        capture(CGRect(origin: .zero, size: screenFrame.size))
     }
 
     private func capture(_ rect: CGRect) {
@@ -272,7 +265,7 @@ final class Stage: NSObject {
               let display = content.displays.first(where: { abs(CGFloat($0.frame.width) - frame.width) < 1 && abs($0.frame.minX - frame.minX) < 1 })
                 ?? content.displays.first else { return nil }
         // Leave out only our floating windows, which are the stage and the HUD panels above it. The Settings window is part
-        // of the screen the glass should bend.
+        // of the screen a ripple should bend.
         let floating = content.windows.filter {
             $0.owningApplication?.processID == getpid() && $0.windowLayer >= Int(CGWindowLevelForKey(.statusWindow))
         }
