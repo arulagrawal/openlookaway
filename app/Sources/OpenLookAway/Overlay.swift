@@ -255,6 +255,7 @@ struct BreakView: View {
                     Label(ctx.date.formatted(date: .omitted, time: .shortened), systemImage: "clock")
                         .font(.system(size: 13, weight: .medium))
                         .opacity(0.7)
+                        .legible()
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
                 .padding(.top, max(36, topInset + 12))
@@ -263,14 +264,16 @@ struct BreakView: View {
             VStack(spacing: 14) {
                 Text(s.title)
                     .font(.system(size: 44, weight: .bold))
+                    .legible()
                 Text(s.message)
                     .font(.system(size: 17, weight: .medium))
                     .opacity(0.8)
                     .frame(maxWidth: 560)
+                    .legible()
                 Capsule().fill(.white.opacity(0.3)).frame(width: 60, height: 2).padding(.vertical, 14)
                 if s.isExercise {
                     Button { s.endBreak(completed: true) } label: { Label("Done", systemImage: "checkmark") }
-                        .buttonStyle(GlassPill(prominent: true, fill: AnyShapeStyle(Color.exerciseOrange)))
+                        .buttonStyle(GlassPill(prominent: true, tint: .exerciseOrange))
                         .controlSize(.large)
                 } else {
                     Text(clock(s.displayedBreakTime))
@@ -279,6 +282,7 @@ struct BreakView: View {
                         .foregroundStyle(Color.breakBlue)
                         .contentTransition(.numericText(countsDown: true))
                         .animation(.default, value: s.displayedBreakTime)
+                        .legible()
                 }
             }
             .multilineTextAlignment(.center)
@@ -306,6 +310,7 @@ struct BreakView: View {
                     Button { System.lockScreen() } label: { Label("Lock Screen", systemImage: "lock") }
                 }
                 .buttonStyle(GlassPill())
+                .glassGroup(spacing: 10)
 
                 VStack(spacing: 5) {
                     Text(s.snoozesLeft == 1 ? "1 snooze left today" : "\(s.snoozesLeft) snoozes left today")
@@ -321,12 +326,12 @@ struct BreakView: View {
                 }
                 .font(.system(size: 11, weight: .medium))
                 .opacity(0.55)
+                .legible()
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, 64)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .shadow(color: .black.opacity(0.65), radius: 3, y: 1)
         .environment(\.colorScheme, .dark)
         .background { background.modifier(BreakBackdropStyle(dark: systemScheme == .dark)) }
         .ignoresSafeArea()

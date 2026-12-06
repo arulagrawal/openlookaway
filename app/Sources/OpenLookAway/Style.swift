@@ -6,7 +6,6 @@ extension Color {
     static let brandOrange = Color(red: 0.97, green: 0.65, blue: 0.27)
     static let exerciseOrange = Color(red: 0.98, green: 0.45, blue: 0.10)
     static let breakBlue = Color(red: 0.66, green: 0.85, blue: 1.0)
-
 }
 
 extension ShapeStyle where Self == LinearGradient {
@@ -58,22 +57,38 @@ struct Tile: View {
     }
 }
 
-/// Translucent capsule used on the break screen and the heads-up card.
+/// Capsule button for the break screen and the heads-up card. Liquid Glass on macOS 26, a flat fill before that.
+/// `flat` forces the fill, for buttons that sit on a glass card (glass can't sit on glass).
+/// `tint` colours the primary action; nil means the brand gradient.
 struct GlassPill: ButtonStyle {
     var prominent = false
-    var fill = AnyShapeStyle(.brand)
+    var tint: Color?
+    var flat = false
+
+    @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let label = configuration.label
             .font(.system(size: 13, weight: .semibold))
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .background {
-                if prominent { Capsule().fill(fill) } else { Capsule().fill(.white.opacity(configuration.isPressed ? 0.24 : 0.12)) }
-            }
-            .foregroundStyle(.white)
+            .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.85 : 1)
+        if #available(macOS 26, *), !flat {
+            label.glassCapsule(tint: prominent ? (tint ?? .brandPink) : nil)
+        } else {
+            label
+                .background {
+                    if prominent { Capsule().fill(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.brand)) }
+                    else { Capsule().fill(.primary.opacity(configuration.isPressed ? 0.24 : 0.12)) }
+                }
+                .opacity(configuration.isPressed ? 0.85 : 1)
+        }
     }
+}
+
+/// Soft shadow that keeps text readable over a bright backdrop. Not for glass controls, which it would muddy.
+extension View {
+    func legible() -> some View { shadow(color: .black.opacity(0.65), radius: 3, y: 1) }
 }
 
 extension View {

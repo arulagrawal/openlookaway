@@ -96,7 +96,10 @@ enum HUD {
     }
 
     private static func makePanel<V: View>(_ view: V) -> NSPanel {
-        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+        // Liquid Glass follows the system appearance; the older blur-and-black look is dark-only.
+        var root = AnyView(view.environment(\.colorScheme, .dark))
+        if #available(macOS 26, *) { root = AnyView(view) }
+        let host = NSHostingView(rootView: root)
         let p = NSPanel(contentRect: NSRect(origin: .zero, size: host.fittingSize),
                         styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         p.level = .statusBar
@@ -131,6 +134,17 @@ private enum CardMetrics { static let margin: CGFloat = 40 }
 private struct Card<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
+        if #available(macOS 26, *) {
+            content
+                .padding(14)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
+                .padding(CardMetrics.margin)
+        } else {
+            legacy
+        }
+    }
+
+    private var legacy: some View {
         content
             .padding(14)
             .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 18))
@@ -175,12 +189,14 @@ struct HeadsUpCard: View {
                     }
                 }
                 HStack(spacing: 6) {
+                    // Flat fills: the card is already glass, and glass can't sit on glass.
                     Button("Start this break now") { s.startBreak() }.fixedSize()
+                        .buttonStyle(GlassPill(prominent: true, flat: true))
                     ForEach([1, 5, 15], id: \.self) { m in
                         Button("+\(m)m") { s.snooze(minutes: m) }.disabled(s.snoozesLeft == 0)
+                            .buttonStyle(GlassPill(flat: true))
                     }
                 }
-                .buttonStyle(GlassPill())
                 .lineLimit(1)
             }
             .frame(width: 370, alignment: .leading)
@@ -191,6 +207,19 @@ struct HeadsUpCard: View {
 struct FollowerPill: View {
     let s: Scheduler
     var body: some View {
+        if #available(macOS 26, *) {
+            label.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12)).padding(10)
+        } else {
+            label
+                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+                .background(Blur(material: .hudWindow, cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.12)))
+                .foregroundStyle(.white)
+                .padding(10)
+        }
+    }
+
+    private var label: some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 6).fill(.brand).frame(width: 22, height: 22)
                 .overlay(Image(nsImage: MenuBarIcon.image(text: nil)).foregroundStyle(.white))
@@ -198,13 +227,9 @@ struct FollowerPill: View {
                 .font(.system(size: 13, weight: .semibold))
                 .monospacedDigit()
         }
+        .fixedSize()
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
-        .background(Blur(material: .hudWindow, cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.12)))
-        .foregroundStyle(.white)
-        .padding(10)
     }
 }
 
