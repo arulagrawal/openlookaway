@@ -77,6 +77,13 @@ final class StatusItemController: NSObject, NSApplicationDelegate, NSPopoverDele
                 popover.contentViewController?.view.window?.makeKey()
             }
         }
+        // `-showHeadsUp YES`, `-showFollower YES` and `-showBreak YES` bring up those surfaces for a screenshot.
+        let defaults = UserDefaults.standard
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [s] in
+            if defaults.bool(forKey: "showHeadsUp") { HUD.headsUp(s) }
+            if defaults.bool(forKey: "showFollower") { HUD.floatingCountdown(s) }
+            if defaults.bool(forKey: "showBreak") { s.startBreak() }
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(updateImage),
             name: UserDefaults.didChangeNotification, object: nil)
         popover.behavior = .transient
