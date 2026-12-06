@@ -15,7 +15,7 @@ All commands go through one helper: `.claude/skills/verify/scripts/verify.sh`. R
 S=.claude/skills/verify/scripts/verify.sh
 $S build                                   # release build into dist/, about 20s
 $S seed '<customReminders JSON>'           # optional: reminders to test with
-$S launch <light|dark> "<Settings pane>" [-showReminders YES] [-showNudge posture|blink] [-showBreak YES] [-showHeadsUp YES] [-showFollower YES] [-openPanel YES]
+$S launch <light|dark> "<Settings pane>" [-showReminders YES] [-showNudge posture|blink] [-showBreak YES] [-showHeadsUp YES] [-showFollower YES] [-openPanel YES] [-showOnboarding YES]
 ```
 
 `launch` copies `dist/OpenLookAway.app` to `/tmp/openlookaway-verify/OLATest.app` under bundle ID `com.yoelgal.openlookaway.test`, with the executable renamed to `OLATest`, and starts it. Ready means `launch` printed a pid and the surface you asked for is on screen (it waits about 3 seconds).
@@ -40,6 +40,7 @@ Drive with launch flags and the scheduler, not with clicks. Synthetic clicks go 
 | `-showNudge posture` or `-showNudge blink` | that wellness nudge, on the reminder stage |
 | `-showBreak YES` | the break screen (full screen, quit the copy to leave it) |
 | `-openPanel YES` | the menu panel, from a stand-in anchor at the top right |
+| `-showOnboarding YES` | the first-launch window with the Screen Recording step, on top of Settings. Get Started or Not Now closes it and shows the welcome pill |
 
 To prove the real scheduler path, seed a reminder with `"minutes":1`, launch, and screenshot at about 60 seconds. Blink and posture nudges work the same way: `defaults write com.yoelgal.openlookaway.test blinkMinutes -int 1`.
 
@@ -59,7 +60,7 @@ The `--snapshots <dir>` mode of the binary renders every pane offscreen to PNG. 
 
 ## Gotchas
 
-- Reminders, nudges and the heads-up are drawn with Metal (`Glass.swift`), not Liquid Glass. Without `VERIFY_DIRECT=1` the copy has no Screen Recording grant, so they render as plain dark glass with no refraction or ripple. Judge the look from a real screenshot, not from the code.
+- Reminders, nudges and the heads-up are drawn with Metal (`Glass.swift`), not Liquid Glass. With Screen Recording allowed, the glass bevel refracts the screen inward with spectral dispersion and the arrival ripple bends a capture of the screen. Without `VERIFY_DIRECT=1` the copy has no grant, so the glass falls back to solid dark or light glass and the ripple is a faint lit crest. Judge the look from a real screenshot, not from the code.
 - Nudges last about 3 s, so shoot in the same command line as `launch`.
 - The screenshot covers whatever is behind the panel, including the user's terminal and their own running app's heads-up card. That is expected. Do not close their windows.
 - Screen Recording permission is needed for `screencapture`; if the PNG is only a wallpaper, grant it to the terminal.

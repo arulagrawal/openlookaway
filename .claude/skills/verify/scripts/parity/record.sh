@@ -1,6 +1,6 @@
 #!/bin/zsh
 # record.sh <name> <seconds> <wallpaper.png> [launch flags...]
-# Puts a wallpaper behind everything, launches the verify copy with direct exec (so the glass can refract), records the
+# Puts a wallpaper behind everything, launches the verify copy with direct exec (so the ripple can bend the screen), records the
 # screen to /tmp/openlookaway-verify/evidence/<name>.mov, then cleans up. Seed reminders first with verify.sh seed.
 # Tile frames with: nix shell nixpkgs#ffmpeg -c ffmpeg -ss 0 -t 2 -i <mov> -vf "fps=15,crop=W:H:X:Y,scale=480:-2,tile=5x6" -frames:v 1 out.png
 # Place the wallpaper in a rect (top-left points) with BACKDROP_RECT="x y w h"; NODIRECT=1 tests the no-permission look.

@@ -32,7 +32,7 @@ case "$cmd" in
     defaults write $DOMAIN launched -bool true
     args=(-openSettings YES -settingsPane "$pane" -settingsHeight 800 -appearance "$appearance" "$@")
     # VERIFY_DIRECT=1 runs the executable from this shell, so it inherits the terminal's Screen Recording grant
-    # (the reminder ripple and lens need it). `open` would make the copy ask for its own.
+    # (the reminder ripple needs it). `open` would make the copy ask for its own.
     if [ -n "${VERIFY_DIRECT:-}" ]; then nohup "$APP/Contents/MacOS/$EXE" "${args[@]}" >"$WORK/app.log" 2>&1 &
     else open -n "$APP" --args "${args[@]}"; fi
     for _ in $(seq 20); do [ -n "$(pids)" ] && break; sleep 0.5; done
