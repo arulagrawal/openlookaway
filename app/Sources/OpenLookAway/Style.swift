@@ -76,6 +76,27 @@ struct GlassPill: ButtonStyle {
     }
 }
 
+extension View {
+    /// Liquid Glass capsule on macOS 26 and later; a faint fill before that.
+    /// Glass is for the controls floating above the content, so tint only the one primary action.
+    @ViewBuilder
+    func glassCapsule(tint: Color? = nil, pressed: Bool = false) -> some View {
+        if #available(macOS 26, *) {
+            glassEffect(tint.map { Glass.regular.tint($0).interactive() } ?? Glass.regular.interactive(), in: Capsule())
+        } else if let tint {
+            background(tint.opacity(pressed ? 0.8 : 1), in: Capsule())
+        } else {
+            background(.primary.opacity(pressed ? 0.16 : 0.08), in: Capsule())
+        }
+    }
+
+    /// Groups nearby glass so it renders and blends as one layer (glass can't sample glass).
+    @ViewBuilder
+    func glassGroup(spacing: CGFloat = 8) -> some View {
+        if #available(macOS 26, *) { GlassEffectContainer(spacing: spacing) { self } } else { self }
+    }
+}
+
 enum MenuBarIcon {
     /// Template image: mascot + countdown in a faint pill, so it tints with the menu bar.
     static func image(text: String?) -> NSImage {

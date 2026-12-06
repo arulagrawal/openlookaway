@@ -33,6 +33,7 @@ final class StatusItemController: NSObject, NSApplicationDelegate, NSPopoverDele
     private let popover = NSPopover()
     private let s = Scheduler.shared
     private var lastLabel: String?
+    private var debugAnchor: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -57,6 +58,23 @@ final class StatusItemController: NSObject, NSApplicationDelegate, NSPopoverDele
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 NSApp.activate(ignoringOtherApps: true)
                 self?.showSettings()
+            }
+        }
+        // `-openPanel YES` opens the panel from a stand-in anchor at the top right, for when a menu bar
+        // manager hides the real item.
+        if UserDefaults.standard.bool(forKey: "openPanel"), let f = NSScreen.main?.frame {
+            let anchor = NSWindow(contentRect: NSRect(x: f.maxX - 200, y: f.maxY - 60, width: 30, height: 20),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            anchor.backgroundColor = .clear
+            anchor.isReleasedWhenClosed = false
+            anchor.orderFrontRegardless()
+            debugAnchor = anchor
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                guard let self, let view = anchor.contentView else { return }
+                popover.contentViewController = NSHostingController(rootView: MenuPanel(s: s, updater: .shared))
+                NSApp.activate(ignoringOtherApps: true)
+                popover.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+                popover.contentViewController?.view.window?.makeKey()
             }
         }
         NotificationCenter.default.addObserver(self, selector: #selector(updateImage),
