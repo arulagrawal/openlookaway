@@ -59,34 +59,9 @@ struct Droplet {
 func glowing<V: View>(_ content: V, size: CGFloat) -> some View {
     content
         .font(.system(size: size, weight: .semibold))
-        .modifier(GlassInk(size: size))
+        .modifier(GlassInk(size: size, light: Stage.light))
         .padding(size)
         .fixedSize()
-}
-
-/// Dark glass gets white labels with a warm glow. Light glass gets soft charcoal labels with a faint white halo that
-/// lifts them off the frost, the way system vibrancy does, and no coloured glow.
-private struct GlassInk: ViewModifier {
-    let size: CGFloat
-    let light: Bool
-
-    @MainActor init(size: CGFloat) {
-        self.size = size
-        light = Stage.light
-    }
-
-    func body(content: Content) -> some View {
-        if light {
-            content
-                .foregroundStyle(Color(red: 0.16, green: 0.16, blue: 0.19).opacity(0.88))
-                .shadow(color: .white.opacity(0.7), radius: size * 0.18)
-        } else {
-            content
-                .foregroundStyle(.white)
-                .shadow(color: Color(red: 1, green: 0.38, blue: 0.46).opacity(0.85), radius: size * 0.5)
-                .shadow(color: Color(red: 1, green: 0.55, blue: 0.6).opacity(0.35), radius: size * 0.12)
-        }
-    }
 }
 
 @MainActor
@@ -232,14 +207,10 @@ final class ReminderActor: StageActor {
     func paint(into scene: inout GlassScene) {
         let pill = pillCenter, size = body.size
         guard size.width > 0.5 else { return }
-        // On light glass, a full-strength rim close under the menu bar bends the black notch into a dark crescent along
-        // its top, so the lens eases off as the body rises toward it. Dark glass hides the crescent.
-        let clearance = pill.y - size.height / 2 - Stage.shared.menuBarHeight
-        let lens = scene.light ? min(1, max(0.15, 0.15 + clearance / 80)) : 1
-        scene.bodies.append(GlassBody(center: pill, size: size, group: group, lens: lens))
+        scene.bodies.append(GlassBody(center: pill, size: size, group: group))
         if reminder.sticky, bud.value > 0.005 || mark.value > 0.005 {
             let d = min(size.height, height)
-            scene.bodies.append(GlassBody(center: checkCenter, size: CGSize(width: d, height: d), group: group, lens: lens))
+            scene.bodies.append(GlassBody(center: checkCenter, size: CGSize(width: d, height: d), group: group))
             scene.labels.append(GlassLabel(texture: check.0, center: checkCenter, size: check.1, opacity: mark.value, blur: (1 - mark.value) * 3))
         }
         // Opacity leads the blur, so the title is readable while it is still soft, coming and going.

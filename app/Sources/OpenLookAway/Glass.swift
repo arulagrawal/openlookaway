@@ -10,8 +10,6 @@ struct GlassBody {
     var group: Int
     /// Defaults to a capsule.
     var cornerRadius: CGFloat?
-    /// How far the rim reaches past the edge for what it bends; lower keeps a nearby bright edge out of the fringe.
-    var lens: Double = 1
 }
 
 /// Pre-rendered text or symbol, drawn over the glass and clipped to it.
@@ -54,8 +52,9 @@ extension CGRect {
     }
 }
 
-/// Draws a `GlassScene` with Metal: lensed rims, chromatic fringes and ripples refract `backdrop`, a capture of the
-/// screen behind the stage. Without a backdrop the glass is drawn as a dark body with a lit rim.
+/// Draws a `GlassScene` with Metal: liquid-glass bodies with convex bevel refraction, spectral dispersion, and a crisp
+/// lit rim, plus arrival ripples that refract `backdrop`, a capture of the screen behind the stage. Without a backdrop
+/// bodies fall back to solid glass and ripples to a faint lit crest.
 @MainActor
 final class GlassRenderer {
     static let shared = GlassRenderer()
@@ -155,7 +154,7 @@ final class GlassRenderer {
             // Bodies sorted by group, so the shader can melt each run together.
             var bodies: [SIMD4<Float>] = scene.bodies.sorted { $0.group < $1.group }.flatMap { b in
                 [SIMD4(Float(b.center.x) * s, Float(b.center.y) * s, Float(b.size.width / 2) * s, Float(b.size.height / 2) * s),
-                 SIMD4(Float(b.cornerRadius ?? min(b.size.width, b.size.height) / 2) * s, Float(b.group), Float(b.lens), 0)]
+                 SIMD4(Float(b.cornerRadius ?? min(b.size.width, b.size.height) / 2) * s, Float(b.group), 0, 0)]
             }
             var ripples: [SIMD4<Float>] = scene.ripples.flatMap { r in
                 [SIMD4(Float(r.center.x) * s, Float(r.center.y) * s, Float(r.size.width / 2) * s, Float(r.size.height / 2) * s),
@@ -235,13 +234,12 @@ final class GlassRenderer {
         return min(d, gd);
     }
 
-    // Returns half the smaller side of the body closest to p, and that body's lens. A small droplet gets a thin rim and a solid core.
-    float2 nearest(float2 p, constant float4 *b, int n) {
-        float best = 1e5;
-        float2 out = float2(1e5, 1);
+    // Returns half the smaller side of the body closest to p. A small droplet gets a thin rim and a solid core.
+    float nearest(float2 p, constant float4 *b, int n) {
+        float best = 1e5, out = 1e5;
         for (int i = 0; i < n; i++) {
             float di = sdBox(p, b[2 * i], b[2 * i + 1].x);
-            if (di < best) { best = di; out = float2(min(b[2 * i].z, b[2 * i].w), b[2 * i + 1].z); }
+            if (di < best) { best = di; out = min(b[2 * i].z, b[2 * i].w); }
         }
         return out;
     }
@@ -303,7 +301,7 @@ final class GlassRenderer {
                 float x = (dr - reach) / w;
                 float env = pow(1 - tc, 1.6) * (crest == 0 ? 1.0 : 0.6) * smoothstep(0.0, 0.08, tc);
                 float g = exp(-x * x);
-                disp += n * x * g * env * 12 * sc;
+                disp += n * x * g * env * 15 * sc;
                 ring = max(ring, g * env);
                 crestLight += max(-x, 0.0) * g * env;
             }
@@ -311,8 +309,12 @@ final class GlassRenderer {
         if (ring > 0.003) {
             if (hasBack) {
                 float a = clamp(ring * 3, 0.0, 1.0);
-                float3 col = sampleBack(back, s, p - disp, br, 0);
-                col += crestLight * 0.07;
+                float3 col = float3(
+                    sampleBack(back, s, p - disp * 1.18, br, 0).r,
+                    sampleBack(back, s, p - disp,        br, 0).g,
+                    sampleBack(back, s, p - disp * 0.82, br, 0).b
+                );
+                col += crestLight * 0.08;
                 float4 rc = float4(col * a, a);
                 outc = rc + outc * (1 - rc.a);
             } else {
@@ -322,56 +324,80 @@ final class GlassRenderer {
             }
         }
 
-        // The body has a lensed, fringed rim around its core.
+        // Convex liquid-glass body: curved bevel refracts inward with spectral dispersion around a smoked/frosted core.
         if (d < 2 * sc) {
             float aa = clamp(0.5 - d / sc, 0.0, 1.0);
             float depth = max(-d, 0.0);
             float2 n = fieldNormal(p, b, nb, k, 1.0 * sc);
-            float2 near = nearest(p, b, nb);
-            float band = min(18 * sc, near.x * 0.35);
-            float t = 1 - smoothstep(0.0, band, depth);
-            float lensT = t * t;
+            float halfMinor = nearest(p, b, nb);
+            float band = clamp(halfMinor * 0.72, 10.0 * sc, 32.0 * sc);
+            float u = clamp(depth / band, 0.0, 1.0);
+            float edge = 1.0 - u;
+            float core = smoothstep(0.0, band * 1.15, depth);
+            float3 base = light ? float3(0.975, 0.977, 0.985) : float3(0.022, 0.019, 0.030);
             float3 col;
             float alpha;
-            float core = smoothstep(0.0, band * 1.25, depth);
-            float3 base = light ? float3(0.975, 0.977, 0.985) : float3(0.030, 0.026, 0.038);
+
+            float key = pow(max(dot(n, normalize(float2(-0.55, -0.83))), 0.0), 2.2);
+            float fill = pow(max(dot(n, normalize(float2(0.55, 0.83))), 0.0), 2.2);
+
             if (hasBack) {
-                // Rim pixels show what lies just beyond the edge, bent inward, with red and blue split apart.
-                float2 off = n * lensT * 24 * sc * near.y;
-                float lod = 1.8 + 1.5 * core;
-                float3 refr = float3(sampleBack(back, s, p + off * 1.1, br, lod).r,
-                                     sampleBack(back, s, p + off, br, lod).g,
-                                     sampleBack(back, s, p + off * 0.9, br, lod).b);
+                // Convex lens bends rays inward along -n, strongest at the steep outer bevel and flat in the core.
+                float lens = pow(edge, 2.2);
+                float maxDisp = min(halfMinor * 0.80, 28.0 * sc);
+                float2 off = n * (lens * maxDisp);
+                float dispSpread = light ? 0.16 : 0.25;
+                float lod = mix(0.5, 2.2, smoothstep(0.0, 1.0, u));
+
+                float3 c0 = sampleBack(back, s, p - off * (1.0 - dispSpread),       br, lod);
+                float3 c1 = sampleBack(back, s, p - off * (1.0 - dispSpread * 0.5), br, lod);
+                float3 c2 = sampleBack(back, s, p - off,                            br, lod);
+                float3 c3 = sampleBack(back, s, p - off * (1.0 + dispSpread * 0.5), br, lod);
+                float3 c4 = sampleBack(back, s, p - off * (1.0 + dispSpread),       br, lod);
+                float3 refr = float3(
+                    c4.r * 0.55 + c3.r * 0.35 + c2.r * 0.10,
+                    c1.g * 0.20 + c2.g * 0.60 + c3.g * 0.20,
+                    c0.b * 0.55 + c1.b * 0.35 + c2.b * 0.10
+                );
+                float refrLum = dot(refr, float3(0.299, 0.587, 0.114));
+                refr = mix(float3(refrLum), refr, light ? 1.18 : 1.32);
+
+                float3 frost = sampleBack(back, s, p, br, 4.6);
                 if (light) {
-                    // The core of light glass is the screen behind it, heavily blurred, a little more saturated and lifted
-                    // toward white, so it reads as frosted glass and not as a white button.
-                    float3 frost = sampleBack(back, s, p, br, 5.0);
-                    float lum = dot(frost, float3(0.299, 0.587, 0.114));
-                    frost = mix(float3(lum), frost, 1.3);
-                    frost = mix(frost, float3(1), 0.42);
-                    col = mix(mix(refr, float3(1), 0.12), frost, core);
+                    float frostLum = dot(frost, float3(0.299, 0.587, 0.114));
+                    frost = mix(float3(frostLum), frost, 1.25);
+                    frost = mix(frost, float3(0.975, 0.978, 0.99), 0.56);
+                    float bottomness = smoothstep(-0.2, 0.85, n.y);
+                    float3 bevelCol = mix(refr, float3(1.0), mix(0.18, 0.08, bottomness));
+                    col = mix(bevelCol, frost, core);
                 } else {
-                    col = mix(refr, base, mix(0.12, 0.94, core));
+                    // Upper dome is deep obsidian; lower bevel is clear translucent glass so refracted highlights and
+                    // prism fringes curve cleanly along the bottom while the dark core keeps white labels crisp.
+                    float bottomness = smoothstep(-0.20, 0.85, n.y);
+                    float3 darkCore = mix(base, frost * 0.40, 0.08);
+                    float bevelCurve = pow(1.0 - core, 1.15);
+                    float bevelVis = bevelCurve * mix(0.26, 0.88, bottomness);
+                    col = mix(darkCore, refr, bevelVis);
+                    // Whisper of crystal internal reflection at the bottom curve and top-left corner, without milkiness.
+                    col += float3(0.025, 0.025, 0.032) * bottomness * pow(edge, 2.0);
+                    col += float3(0.035, 0.035, 0.042) * key * pow(edge, 2.5);
                 }
-                alpha = 1;
+                alpha = 1.0;
             } else {
                 col = base;
                 alpha = light ? mix(0.88, 0.96, core) : mix(0.78, 0.92, core);
             }
-            // A thin lit rim, brightest where it faces the light at the top left, with a weaker kick at the bottom right.
-            float rim = exp(-depth / (1.1 * sc));
-            float key = pow(max(dot(n, normalize(float2(-0.55, -1))), 0.0), 1.6);
-            float fill = pow(max(dot(n, normalize(float2(0.6, 1))), 0.0), 3.0);
+
+            // Razor-sharp specular rim: brightest at top-left and bottom-right, with a fine edge along top and bottom straights.
+            float rim = exp(-depth / (0.68 * sc));
+            float straightEdge = smoothstep(0.55, 1.0, abs(n.y));
             if (light) {
-                // A faint dark hairline gives the edge definition on a bright screen; over it, a white specular edge where it
-                // faces the light at the top left and a softer one at the bottom right.
-                col *= 1 - rim * 0.16 * (1 - key);
-                col = mix(col, float3(1), clamp(rim * (0.75 * key + 0.35 * fill), 0.0, 1.0));
+                col *= 1.0 - rim * 0.15 * (1.0 - max(key, fill * 0.7));
+                col = mix(col, float3(1.0), clamp(rim * (0.78 * key + 0.42 * fill + 0.12 * straightEdge), 0.0, 1.0));
             } else {
-                col += rim * (0.10 + 0.55 * key + 0.30 * fill);
+                col += rim * (0.03 + 0.48 * key + 0.46 * fill + 0.13 * straightEdge);
+                if (!hasBack) col += exp(-depth / (5 * sc)) * 0.05 * (key + 0.4);
             }
-            // A faint sheen just inside the rim.
-            if (!light) col += exp(-depth / (5 * sc)) * 0.05 * (key + 0.4);
             float4 bc = float4(col * alpha, alpha) * aa;
             outc = bc + outc * (1 - bc.a);
         }
