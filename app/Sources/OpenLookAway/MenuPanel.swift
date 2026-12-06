@@ -5,6 +5,7 @@ struct MenuPanel: View {
     let s: Scheduler
     let updater: Updater
     @ViewState var tab = 0
+    @Environment(\.colorScheme) private var scheme
     var closePanel: () -> Void = {}
     var showSettings: () -> Void = {}
 
@@ -50,6 +51,9 @@ struct MenuPanel: View {
         }
         .padding(16)
         .frame(width: 300)
+        // The popover's light material turns mid-grey over a dark wallpaper, which leaves dark text
+        // and the grey secondary labels hard to read. A wash of white keeps it light.
+        .background(scheme == .light ? Color.white.opacity(0.6) : .clear)
     }
 
     private var now: some View {
@@ -61,7 +65,7 @@ struct MenuPanel: View {
                     .stroke(AngularGradient(colors: [.brandPink, .brandOrange, .brandPink], center: .center),
                             style: StrokeStyle(lineWidth: 8, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(.linear(duration: 1), value: progress)
+                    // No animation: it moves a fraction of a degree a second, and animating that redraws every frame.
                 VStack(spacing: 2) {
                     if s.phase == .onBreak {
                         Text("On a break").font(.system(size: 18, weight: .semibold))

@@ -114,6 +114,8 @@ final class Scheduler {
     /// The intervals nextBlink and nextPosture were set from, to notice a settings change.
     private var reminderMinutes = (blink: 0, posture: 0)
     private var previousApp: NSRunningApplication?
+    /// Video, mic and fullscreen checks are slow system calls, so tick reuses their results for a few seconds.
+    private var probed = (video: false, reason: String?.none, at: Date.distantPast)
 
     var workSeconds: Int { d.integer(forKey: Key.workMinutes) * 60 }
     var snoozesLeft: Int { max(0, d.integer(forKey: Key.snoozesPerDay) - stats.snoozed) }
@@ -130,14 +132,19 @@ final class Scheduler {
         }
         stats.day = Self.today
         resetReminders()
-        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
             MainActor.assumeIsolated { Scheduler.shared.tick() }
         }
+        timer.tolerance = 0.2
         // Sleeping the Mac counts as a break.
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             nc.addObserver(forName: name, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { Scheduler.shared.restart(); Scheduler.shared.resetReminders() }
+                MainActor.assumeIsolated {
+                    Scheduler.shared.restart()
+                    Scheduler.shared.resetReminders()
+                    Scheduler.shared.probed.at = .distantPast
+                }
             }
         }
     }
@@ -171,9 +178,14 @@ final class Scheduler {
             resetReminders()
         }
 
-        let video = d.bool(forKey: Key.pauseForVideo)
-            && System.videoPlaying(ignoringBrowsers: d.bool(forKey: Key.ignoreBrowserVideo),
-                                   ignored: Set(d.stringArray(forKey: Key.ignoredVideoApps) ?? []))
+        let probe = Date.now.timeIntervalSince(probed.at) >= 5
+        if probe {
+            probed.at = .now
+            probed.video = d.bool(forKey: Key.pauseForVideo)
+                && System.videoPlaying(ignoringBrowsers: d.bool(forKey: Key.ignoreBrowserVideo),
+                                       ignored: Set(d.stringArray(forKey: Key.ignoredVideoApps) ?? []))
+        }
+        let video = probed.video
         let idle = System.idleSeconds()
         // Watching a video leaves the keyboard and mouse alone; that isn't being away.
         if !video, idle >= Double(d.integer(forKey: Key.idleResetMinutes) * 60) {
@@ -193,7 +205,8 @@ final class Scheduler {
             away = nil
             save()
         }
-        let reason = autoPause(video: video)
+        if probe { probed.reason = autoPause(video: video) }
+        let reason = probed.reason
         if reason == nil && !video { overridingAutoPause = false }
         if let reason, !overridingAutoPause {
             autoPauseReason = reason
@@ -335,6 +348,7 @@ final class Scheduler {
         overridingAutoPause = true
         autoPauseReason = nil
         deferReason = nil
+        probed.at = .distantPast
     }
 
     /// Never pause for this app's microphone use again (dictation tools keep the mic open).
@@ -343,10 +357,12 @@ final class Scheduler {
         d.set((d.stringArray(forKey: Key.ignoredMicApps) ?? []) + [id], forKey: Key.ignoredMicApps)
         micApp = nil
         autoPauseReason = nil
+        probed.at = .distantPast
     }
 
     func resume() {
         pausedUntil = nil
+        probed.at = .distantPast
         restart()
         resetReminders()
     }
