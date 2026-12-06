@@ -77,12 +77,22 @@ final class StatusItemController: NSObject, NSApplicationDelegate, NSPopoverDele
                 popover.contentViewController?.view.window?.makeKey()
             }
         }
-        // `-showHeadsUp YES`, `-showFollower YES` and `-showBreak YES` bring up those surfaces for a screenshot.
+        // `-showHeadsUp YES`, `-showFollower YES`, `-showBreak YES`, `-showNudge posture|blink` and `-showReminders YES`
+        // bring up those surfaces for a screenshot. The last shows each custom reminder in turn, four seconds apart.
         let defaults = UserDefaults.standard
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [s] in
             if defaults.bool(forKey: "showHeadsUp") { HUD.headsUp(s) }
             if defaults.bool(forKey: "showFollower") { HUD.floatingCountdown(s) }
             if defaults.bool(forKey: "showBreak") { s.startBreak() }
+            switch defaults.string(forKey: "showNudge") {
+            case "posture": HUD.nudge(.posture)
+            case "blink": HUD.nudge(.blink)
+            default: break
+            }
+            guard defaults.bool(forKey: "showReminders") else { return }
+            for (i, r) in CustomReminder.decode(defaults.string(forKey: Key.customReminders) ?? "").enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4 * Double(i)) { HUD.remind(r) }
+            }
         }
         NotificationCenter.default.addObserver(self, selector: #selector(updateImage),
             name: UserDefaults.didChangeNotification, object: nil)

@@ -1,0 +1,406 @@
+import AppKit
+import Metal
+import QuartzCore
+import SwiftUI
+
+/// A dark glass capsule, in stage points with a top-left origin. Bodies that share a group melt into each other.
+struct GlassBody {
+    var center: CGPoint
+    var size: CGSize
+    var group: Int
+    /// Defaults to a capsule.
+    var cornerRadius: CGFloat?
+    /// How far the rim reaches past the edge for what it bends; lower keeps a nearby bright edge out of the fringe.
+    var lens: Double = 1
+}
+
+/// Pre-rendered text or symbol, drawn over the glass and clipped to it.
+struct GlassLabel {
+    var texture: MTLTexture
+    var center: CGPoint
+    var size: CGSize
+    var opacity: Double
+    /// 0 is sharp; each step roughly doubles the blur.
+    var blur: Double
+}
+
+/// A wave that runs outward from a body's outline and bends the screen as it passes.
+struct GlassRipple {
+    var center: CGPoint
+    var size: CGSize
+    /// 0 at the start, 1 when it has faded.
+    var progress: Double
+}
+
+struct GlassScene {
+    var bodies: [GlassBody] = []
+    var labels: [GlassLabel] = []
+    var ripples: [GlassRipple] = []
+    /// Light glass with dark labels, for light mode; otherwise dark glass with white labels.
+    var light = false
+
+    /// The part of the stage the scene can paint, shadow and ripples included.
+    var bounds: CGRect {
+        var r = CGRect.null
+        for b in bodies { r = r.union(CGRect(center: b.center, size: b.size).insetBy(dx: -40, dy: -48)) }
+        for w in ripples { r = r.union(CGRect(center: w.center, size: w.size).insetBy(dx: -150, dy: -150)) }
+        return r
+    }
+}
+
+extension CGRect {
+    init(center: CGPoint, size: CGSize) {
+        self.init(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height)
+    }
+}
+
+/// Draws a `GlassScene` with Metal: lensed rims, chromatic fringes and ripples refract `backdrop`, a capture of the
+/// screen behind the stage. Without a backdrop the glass is drawn as a dark body with a lit rim.
+@MainActor
+final class GlassRenderer {
+    static let shared = GlassRenderer()
+
+    let device: MTLDevice
+    private let queue: MTLCommandQueue
+    private let glass, label: MTLRenderPipelineState
+    private let sampler: MTLSamplerState
+    private let colorSpace = CGColorSpace(name: CGColorSpace.displayP3)!
+
+    private init?() {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
+        let library: MTLLibrary
+        do { library = try device.makeLibrary(source: Self.shader, options: nil) } catch {
+            NSLog("Glass shader failed to compile: \(error)")
+            return nil
+        }
+        func pipeline(_ vertex: String, _ fragment: String) -> MTLRenderPipelineState? {
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = library.makeFunction(name: vertex)
+            d.fragmentFunction = library.makeFunction(name: fragment)
+            let c = d.colorAttachments[0]!
+            c.pixelFormat = .bgra8Unorm
+            c.isBlendingEnabled = true
+            c.sourceRGBBlendFactor = .one
+            c.sourceAlphaBlendFactor = .one
+            c.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            return try? device.makeRenderPipelineState(descriptor: d)
+        }
+        let s = MTLSamplerDescriptor()
+        s.minFilter = .linear
+        s.magFilter = .linear
+        s.mipFilter = .linear
+        s.sAddressMode = .clampToEdge
+        s.tAddressMode = .clampToEdge
+        guard let glass = pipeline("fullscreen", "glass"), let label = pipeline("labelVertex", "labelFragment"),
+              let sampler = device.makeSamplerState(descriptor: s) else { return nil }
+        self.device = device
+        self.queue = queue
+        self.glass = glass
+        self.label = label
+        self.sampler = sampler
+    }
+
+    func configure(_ layer: CAMetalLayer) {
+        layer.device = device
+        layer.pixelFormat = .bgra8Unorm
+        layer.colorspace = colorSpace
+        layer.isOpaque = false
+        layer.framebufferOnly = true
+    }
+
+    /// Renders a SwiftUI view to a mipmapped texture, so a label can blur in and out cheaply.
+    func texture<V: View>(_ view: V, scale: CGFloat) -> (MTLTexture, CGSize)? {
+        let r = ImageRenderer(content: view)
+        r.scale = scale
+        guard let cg = r.cgImage, let t = texture(cg) else { return nil }
+        return (t, CGSize(width: CGFloat(cg.width) / scale, height: CGFloat(cg.height) / scale))
+    }
+
+    func texture(_ image: CGImage) -> MTLTexture? {
+        let w = image.width, h = image.height
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: true)
+        d.usage = .shaderRead
+        guard let t = device.makeTexture(descriptor: d),
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: colorSpace,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = ctx.data else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: data, bytesPerRow: w * 4)
+        if let cb = queue.makeCommandBuffer(), let blit = cb.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: t)
+            blit.endEncoding()
+            cb.commit()
+        }
+        return t
+    }
+
+    /// `backdrop` is the captured screen and the stage rect it covers, in points.
+    func draw(_ scene: GlassScene, in layer: CAMetalLayer, backdrop: (texture: MTLTexture, rect: CGRect)?, scale: CGFloat) {
+        guard let drawable = layer.nextDrawable(), let cb = queue.makeCommandBuffer() else { return }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = drawable.texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.colorAttachments[0].storeAction = .store
+        guard let enc = cb.makeRenderCommandEncoder(descriptor: pass) else { return }
+
+        let size = layer.drawableSize
+        let s = Float(scale)
+        let full = CGRect(origin: .zero, size: size)
+        let area = CGRect(x: scene.bounds.minX * scale, y: scene.bounds.minY * scale,
+                          width: scene.bounds.width * scale, height: scene.bounds.height * scale).integral.intersection(full)
+        if !area.isNull, !area.isEmpty {
+            enc.setScissorRect(MTLScissorRect(x: Int(area.minX), y: Int(area.minY), width: Int(area.width), height: Int(area.height)))
+            // Bodies sorted by group, so the shader can melt each run together.
+            var bodies: [SIMD4<Float>] = scene.bodies.sorted { $0.group < $1.group }.flatMap { b in
+                [SIMD4(Float(b.center.x) * s, Float(b.center.y) * s, Float(b.size.width / 2) * s, Float(b.size.height / 2) * s),
+                 SIMD4(Float(b.cornerRadius ?? min(b.size.width, b.size.height) / 2) * s, Float(b.group), Float(b.lens), 0)]
+            }
+            var ripples: [SIMD4<Float>] = scene.ripples.flatMap { r in
+                [SIMD4(Float(r.center.x) * s, Float(r.center.y) * s, Float(r.size.width / 2) * s, Float(r.size.height / 2) * s),
+                 SIMD4(Float(min(r.size.width, r.size.height) / 2) * s, Float(r.progress), 0, 0)]
+            }
+            var u = SIMD4(Float(size.width), Float(size.height), s, backdrop == nil ? 0 : 1)
+            var counts = SIMD4(Float(scene.bodies.count), Float(scene.ripples.count), 12, scene.light ? 1 : 0)
+            let br = backdrop?.rect ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+            var backRect = SIMD4(Float(br.minX) * s, Float(br.minY) * s, Float(br.width) * s, Float(br.height) * s)
+            if bodies.isEmpty { bodies = [.zero, .zero] }
+            if ripples.isEmpty { ripples = [.zero, .zero] }
+
+            enc.setRenderPipelineState(glass)
+            enc.setFragmentBytes(&u, length: 16, index: 0)
+            enc.setFragmentBytes(bodies, length: bodies.count * 16, index: 1)
+            enc.setFragmentBytes(ripples, length: ripples.count * 16, index: 2)
+            enc.setFragmentBytes(&counts, length: 16, index: 3)
+            enc.setFragmentBytes(&backRect, length: 16, index: 4)
+            enc.setFragmentTexture(backdrop?.texture, index: 0)
+            enc.setFragmentSamplerState(sampler, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+
+            enc.setRenderPipelineState(label)
+            enc.setVertexBytes(&u, length: 16, index: 1)
+            enc.setFragmentBytes(&u, length: 16, index: 1)
+            enc.setFragmentBytes(bodies, length: bodies.count * 16, index: 3)
+            enc.setFragmentBytes(&counts, length: 16, index: 4)
+            enc.setFragmentSamplerState(sampler, index: 0)
+            for l in scene.labels where l.opacity > 0.001 {
+                var rect = SIMD4(Float(l.center.x - l.size.width / 2) * s, Float(l.center.y - l.size.height / 2) * s,
+                                 Float(l.size.width) * s, Float(l.size.height) * s)
+                var m = SIMD4(Float(min(l.opacity, 1)), Float(max(l.blur, 0)), 0, 0)
+                enc.setVertexBytes(&rect, length: 16, index: 0)
+                enc.setFragmentBytes(&m, length: 16, index: 2)
+                enc.setFragmentTexture(l.texture, index: 0)
+                enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            }
+        }
+        enc.endEncoding()
+        cb.present(drawable)
+        cb.commit()
+    }
+
+    private static let shader = """
+    #include <metal_stdlib>
+    using namespace metal;
+
+    struct VOut { float4 pos [[position]]; float2 uv; };
+
+    vertex VOut fullscreen(uint vid [[vertex_id]]) {
+        float2 p = float2((vid << 1) & 2, vid & 2);
+        VOut o;
+        o.pos = float4(p * 2 - 1, 0, 1);
+        o.uv = float2(p.x, 1 - p.y);
+        return o;
+    }
+
+    float sdBox(float2 p, float4 b, float r) {
+        float2 q = abs(p - b.xy) - b.zw + r;
+        return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+    }
+
+    float smin(float a, float b, float k) {
+        float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+        return mix(b, a, h) - k * h * (1 - h);
+    }
+
+    // Distance to the nearest body; bodies in one group melt together.
+    float field(float2 p, constant float4 *b, int n, float k) {
+        float d = 1e5, gd = 1e5, g = -1;
+        for (int i = 0; i < n; i++) {
+            float di = sdBox(p, b[2 * i], b[2 * i + 1].x);
+            float gi = b[2 * i + 1].y;
+            if (gi != g) { d = min(d, gd); gd = di; g = gi; }
+            else { gd = smin(gd, di, k); }
+        }
+        return min(d, gd);
+    }
+
+    // Returns half the smaller side of the body closest to p, and that body's lens. A small droplet gets a thin rim and a solid core.
+    float2 nearest(float2 p, constant float4 *b, int n) {
+        float best = 1e5;
+        float2 out = float2(1e5, 1);
+        for (int i = 0; i < n; i++) {
+            float di = sdBox(p, b[2 * i], b[2 * i + 1].x);
+            if (di < best) { best = di; out = float2(min(b[2 * i].z, b[2 * i].w), b[2 * i + 1].z); }
+        }
+        return out;
+    }
+
+    float2 fieldNormal(float2 p, constant float4 *b, int n, float k, float e) {
+        float2 g = float2(field(p + float2(e, 0), b, n, k) - field(p - float2(e, 0), b, n, k),
+                          field(p + float2(0, e), b, n, k) - field(p - float2(0, e), b, n, k));
+        float l = length(g);
+        return l > 1e-5 ? g / l : float2(0, -1);
+    }
+
+    // br is the stage rect the capture covers, in pixels.
+    float3 sampleBack(texture2d<float> back, sampler s, float2 p, float4 br, float lod) {
+        return back.sample(s, (p - br.xy) / br.zw, level(lod)).rgb;
+    }
+
+    fragment float4 glass(VOut in [[stage_in]],
+                          constant float4 &u [[buffer(0)]],
+                          constant float4 *b [[buffer(1)]],
+                          constant float4 *r [[buffer(2)]],
+                          constant float4 &c [[buffer(3)]],
+                          constant float4 &br [[buffer(4)]],
+                          texture2d<float> back [[texture(0)]],
+                          sampler s [[sampler(0)]]) {
+        float2 size = u.xy;
+        float sc = u.z;
+        bool hasBack = u.w > 0.5;
+        int nb = int(c.x), nr = int(c.y);
+        float k = c.z * sc;
+        float2 p = in.uv * size;
+
+        float d = field(p, b, nb, k);
+        float4 outc = float4(0);
+
+        // Soft shadow, dropped below the body.
+        bool light = c.w > 0.5;
+        float ds = field(p - float2(0, 10 * sc), b, nb, k) + 3 * sc;
+        float shadow = (light ? 0.12 : 0.24) * exp(-max(ds, 0.0) / (13 * sc));
+        outc = float4(0, 0, 0, shadow);
+
+        // Each ripple sends two crests outward from the body's outline, and they push the screen around as they pass.
+        float2 disp = float2(0);
+        float ring = 0, crestLight = 0;
+        for (int j = 0; j < nr; j++) {
+            float t = r[2 * j + 1].y;
+            if (t <= 0 || t >= 1) continue;
+            float4 rb = r[2 * j];
+            float rr = r[2 * j + 1].x;
+            float dr = sdBox(p, rb, rr);
+            if (dr < 0) continue;
+            float e = 1.5 * sc;
+            float2 n = normalize(float2(sdBox(p + float2(e, 0), rb, rr) - sdBox(p - float2(e, 0), rb, rr),
+                                        sdBox(p + float2(0, e), rb, rr) - sdBox(p - float2(0, e), rb, rr)) + 1e-6);
+            for (int crest = 0; crest < 2; crest++) {
+                float tc = (t - crest * 0.16) / (1 - crest * 0.16);
+                if (tc <= 0) continue;
+                float reach = (2 + 64 * (1 - pow(1 - tc, 2.2))) * sc;
+                float w = (7 + 6 * tc) * sc;
+                float x = (dr - reach) / w;
+                float env = pow(1 - tc, 1.6) * (crest == 0 ? 1.0 : 0.6) * smoothstep(0.0, 0.08, tc);
+                float g = exp(-x * x);
+                disp += n * x * g * env * 12 * sc;
+                ring = max(ring, g * env);
+                crestLight += max(-x, 0.0) * g * env;
+            }
+        }
+        if (ring > 0.003) {
+            if (hasBack) {
+                float a = clamp(ring * 3, 0.0, 1.0);
+                float3 col = sampleBack(back, s, p - disp, br, 0);
+                col += crestLight * 0.07;
+                float4 rc = float4(col * a, a);
+                outc = rc + outc * (1 - rc.a);
+            } else {
+                // Without the screen to bend, a crest is a faint lit line on dark glass and a faint shade on light.
+                float a = crestLight * 0.08;
+                outc = (light ? float4(0, 0, 0, a * 0.7) : float4(a, a, a, a)) + outc * (1 - a);
+            }
+        }
+
+        // The body has a lensed, fringed rim around its core.
+        if (d < 2 * sc) {
+            float aa = clamp(0.5 - d / sc, 0.0, 1.0);
+            float depth = max(-d, 0.0);
+            float2 n = fieldNormal(p, b, nb, k, 1.0 * sc);
+            float2 near = nearest(p, b, nb);
+            float band = min(18 * sc, near.x * 0.35);
+            float t = 1 - smoothstep(0.0, band, depth);
+            float lensT = t * t;
+            float3 col;
+            float alpha;
+            float core = smoothstep(0.0, band * 1.25, depth);
+            float3 base = light ? float3(0.975, 0.977, 0.985) : float3(0.030, 0.026, 0.038);
+            if (hasBack) {
+                // Rim pixels show what lies just beyond the edge, bent inward, with red and blue split apart.
+                float2 off = n * lensT * 24 * sc * near.y;
+                float lod = 1.8 + 1.5 * core;
+                float3 refr = float3(sampleBack(back, s, p + off * 1.1, br, lod).r,
+                                     sampleBack(back, s, p + off, br, lod).g,
+                                     sampleBack(back, s, p + off * 0.9, br, lod).b);
+                if (light) {
+                    // The core of light glass is the screen behind it, heavily blurred, a little more saturated and lifted
+                    // toward white, so it reads as frosted glass and not as a white button.
+                    float3 frost = sampleBack(back, s, p, br, 5.0);
+                    float lum = dot(frost, float3(0.299, 0.587, 0.114));
+                    frost = mix(float3(lum), frost, 1.3);
+                    frost = mix(frost, float3(1), 0.42);
+                    col = mix(mix(refr, float3(1), 0.12), frost, core);
+                } else {
+                    col = mix(refr, base, mix(0.12, 0.94, core));
+                }
+                alpha = 1;
+            } else {
+                col = base;
+                alpha = light ? mix(0.88, 0.96, core) : mix(0.78, 0.92, core);
+            }
+            // A thin lit rim, brightest where it faces the light at the top left, with a weaker kick at the bottom right.
+            float rim = exp(-depth / (1.1 * sc));
+            float key = pow(max(dot(n, normalize(float2(-0.55, -1))), 0.0), 1.6);
+            float fill = pow(max(dot(n, normalize(float2(0.6, 1))), 0.0), 3.0);
+            if (light) {
+                // A faint dark hairline gives the edge definition on a bright screen; over it, a white specular edge where it
+                // faces the light at the top left and a softer one at the bottom right.
+                col *= 1 - rim * 0.16 * (1 - key);
+                col = mix(col, float3(1), clamp(rim * (0.75 * key + 0.35 * fill), 0.0, 1.0));
+            } else {
+                col += rim * (0.10 + 0.55 * key + 0.30 * fill);
+            }
+            // A faint sheen just inside the rim.
+            if (!light) col += exp(-depth / (5 * sc)) * 0.05 * (key + 0.4);
+            float4 bc = float4(col * alpha, alpha) * aa;
+            outc = bc + outc * (1 - bc.a);
+        }
+        return outc;
+    }
+
+    struct LOut { float4 pos [[position]]; float2 uv; float2 p; };
+
+    vertex LOut labelVertex(uint vid [[vertex_id]], constant float4 &rect [[buffer(0)]], constant float4 &u [[buffer(1)]]) {
+        float2 corner = float2(vid & 1, vid >> 1);
+        float2 p = rect.xy + corner * rect.zw;
+        LOut o;
+        o.pos = float4(p.x / u.x * 2 - 1, 1 - p.y / u.y * 2, 0, 1);
+        o.uv = corner;
+        o.p = p;
+        return o;
+    }
+
+    fragment float4 labelFragment(LOut in [[stage_in]],
+                                  constant float4 &u [[buffer(1)]],
+                                  constant float4 &m [[buffer(2)]],
+                                  constant float4 *b [[buffer(3)]],
+                                  constant float4 &c [[buffer(4)]],
+                                  texture2d<float> tex [[texture(0)]],
+                                  sampler s [[sampler(0)]]) {
+        float4 t = tex.sample(s, in.uv, level(m.y));
+        float d = field(in.p, b, int(c.x), c.z * u.z);
+        float clip = clamp(0.5 - (d + 2 * u.z) / u.z, 0.0, 1.0);
+        return t * m.x * clip;
+    }
+    """
+}

@@ -268,6 +268,13 @@ private struct AppListSection: View {
 private struct WellnessPane: View {
     @AppStorage(Key.blinkMinutes) private var blink = 0
     @AppStorage(Key.postureMinutes) private var posture = 30
+    @AppStorage(Key.customReminders) private var json = "[]"
+    @AppStorage(Key.rippleScreen) private var ripple = true
+    @AppStorage("askedScreenCapture") private var asked = false
+
+    private var reminders: Binding<[CustomReminder]> {
+        Binding(get: { CustomReminder.decode(json) }, set: { json = CustomReminder.encode($0) })
+    }
 
     var body: some View {
         Section {
@@ -291,6 +298,68 @@ private struct WellnessPane: View {
                 Button("Preview posture") { HUD.nudge(.posture) }
                 Button("Preview blink") { HUD.nudge(.blink) }
             }
+        }
+        Section {
+            ForEach(reminders) { $r in ReminderEditor(reminder: $r) { reminders.wrappedValue.removeAll { $0.id == r.id } } }
+            Button("Create New") { reminders.wrappedValue.append(CustomReminder()) }
+                .disabled(reminders.wrappedValue.count >= CustomReminder.limit)
+        } header: {
+            Text("Custom Reminders")
+        } footer: {
+            Footnote("Up to \(CustomReminder.limit). A sticky reminder stays until you press Done, and shrinks to a small orb if another reminder appears.")
+        }
+        Section {
+            Toggle("Ripple the screen when reminders appear", isOn: $ripple)
+            if ripple, !CGPreflightScreenCaptureAccess() {
+                Button("Allow Screen Recording…", action: allowCapture)
+            }
+        } footer: {
+            Footnote(ripple && !CGPreflightScreenCaptureAccess()
+                     ? "The ripple and the glass's lens bend the screen behind a reminder, so they need Screen Recording. Until it's allowed, reminders use plain dark glass."
+                     : "Reminders bend the screen behind them as they appear.")
+        }
+    }
+
+    /// The first request shows the system prompt; after that macOS stays quiet, so open the setting instead.
+    private func allowCapture() {
+        if asked, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        } else {
+            asked = true
+            CGRequestScreenCaptureAccess()
+        }
+    }
+}
+
+private struct ReminderEditor: View {
+    @Binding var reminder: CustomReminder
+    let remove: () -> Void
+
+    var body: some View {
+        DisclosureGroup {
+            TextField("Title", text: $reminder.title)
+            Picker("Icon", selection: $reminder.symbol) {
+                ForEach(CustomReminder.symbols, id: \.0) { Label($0.1, systemImage: $0.0).tag($0.0) }
+            }
+            Picker("Size", selection: $reminder.size) {
+                ForEach(CustomReminder.Size.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Picker("Remind me", selection: $reminder.minutes) {
+                ForEach(CustomReminder.intervals, id: \.self) { Text("Every \($0) minutes").tag($0) }
+            }
+            Picker("Sound", selection: $reminder.sound) {
+                Text("None").tag(String?.none)
+                ForEach(SoundsPane.sounds, id: \.self) { Text($0).tag(Optional($0)) }
+            }
+            .onChange(of: reminder.sound) { _, name in if let name { Scheduler.shared.playSound(name) } }
+            Toggle("Stay until I press Done", isOn: $reminder.sticky)
+            HStack {
+                Button("Preview") { HUD.remind(reminder) }
+                Button("Delete", role: .destructive, action: remove)
+            }
+        } label: {
+            Label(reminder.title.isEmpty ? "Untitled" : reminder.title, systemImage: reminder.symbol)
         }
     }
 }

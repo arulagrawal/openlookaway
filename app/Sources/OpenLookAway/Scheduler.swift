@@ -42,6 +42,8 @@ enum Key {
     static let customMessages = "customMessages"
     static let showTimerInMenuBar = "showTimerInMenuBar"
     static let ignoredMicApps = "ignoredMicApps"     // bundle IDs, e.g. dictation apps that keep the mic open
+    static let customReminders = "customReminders"   // JSON [CustomReminder]
+    static let rippleScreen = "rippleScreen"         // refract the screen around reminders; needs Screen Recording
 
     static let defaults: [String: Any] = [
         workMinutes: 20, breakSeconds: 20, longBreakEvery: 3, longBreakMinutes: 5,
@@ -49,7 +51,7 @@ enum Key {
         exercise: false, exerciseName: "pull-ups",
         headsUpLead: 60, headsUpVisible: 8, floatingCountdown: true, alertPosition: 1,
         idleResetMinutes: 5, pauseForCalls: true, pauseForVideo: false, ignoreBrowserVideo: false, ignoredVideoApps: ["com.vorssaint.utils"], pauseForFullscreen: false,
-        blinkMinutes: 0, postureMinutes: 30,
+        blinkMinutes: 0, postureMinutes: 30, customReminders: "[]", rippleScreen: true,
         soundStart: false, soundEnd: true, soundName: "Glass", volume: 0.7,
         showBreakClock: true, showWindowsBehindBreak: true, windowBlur: 0.65, backgroundOpacity: 0.20, wallpaperSigma: 60.0,
         background: 0, customImage: "", customMessages: "", showTimerInMenuBar: true,
@@ -108,11 +110,15 @@ final class Scheduler {
     private var warned = false
     private var prewarmed = false
     private var away: Date?
+    /// When a timed break ends on the wall clock, so time spent asleep still counts toward it.
+    private var breakEndsAt: Date?
     private var stretch = 0
     private var nextBlink = Date.distantFuture
     private var nextPosture = Date.distantFuture
     /// The intervals nextBlink and nextPosture were set from, to notice a settings change.
     private var reminderMinutes = (blink: 0, posture: 0)
+    /// When each custom reminder is next due, with the interval it was set from.
+    private var customDue: [UUID: (minutes: Int, due: Date)] = [:]
     private var previousApp: NSRunningApplication?
     /// Video, mic and fullscreen checks are slow system calls, so tick reuses their results for a few seconds.
     private var probed = (video: false, reason: String?.none, at: Date.distantPast)
@@ -167,8 +173,15 @@ final class Scheduler {
         if stats.day != Self.today { stats = DayStats(day: Self.today); save() }
         if phase == .onBreak {
             if isExercise { remaining += 1; return }
-            remaining -= 1
-            if remaining <= 0 { endBreak(completed: true) }
+            var overslept = false
+            if let end = breakEndsAt {
+                remaining = max(0, Int(end.timeIntervalSinceNow.rounded(.up)))
+                // Ticks stop while the Mac sleeps, so a break that ended long ago ended while they were away.
+                overslept = end.timeIntervalSinceNow < -3
+            } else {
+                remaining -= 1
+            }
+            if remaining <= 0 { endBreak(completed: true, sound: !overslept) }
             return
         }
         if let until = pausedUntil {
@@ -240,11 +253,15 @@ final class Scheduler {
         if reminderMinutes != (d.integer(forKey: Key.blinkMinutes), d.integer(forKey: Key.postureMinutes)) {
             resetReminders()
         }
+        let customs = CustomReminder.decode(d.string(forKey: Key.customReminders) ?? "")
+        syncCustom(customs)
         // A nudge waits while the heads-up or countdown is on screen rather than being dropped.
         if Date.now >= nextBlink {
             if HUD.nudge(.blink) { nextBlink = next(Key.blinkMinutes) }
         } else if Date.now >= nextPosture {
             if HUD.nudge(.posture) { nextPosture = next(Key.postureMinutes) }
+        } else if let r = customs.first(where: { customDue[$0.id].map { $0.due <= .now } ?? false }), HUD.remind(r) {
+            customDue[r.id]?.due = .now.addingTimeInterval(Double(r.minutes) * 60)
         }
 
         let lead = d.integer(forKey: Key.headsUpLead)
@@ -284,6 +301,7 @@ final class Scheduler {
         isLongBreak = !isExercise && every > 0 && breaksSinceLong + 1 >= every
         breakLength = isExercise ? 0 : isLongBreak ? d.integer(forKey: Key.longBreakMinutes) * 60 : d.integer(forKey: Key.breakSeconds)
         remaining = breakLength
+        breakEndsAt = isExercise ? nil : .now.addingTimeInterval(Double(breakLength))
         (title, message) = pickCopy()
         phase = .onBreak
         pausedUntil = nil
@@ -294,7 +312,7 @@ final class Scheduler {
         if d.bool(forKey: Key.lockOnBreak) { System.lockScreen() }
     }
 
-    func endBreak(completed: Bool) {
+    func endBreak(completed: Bool, sound: Bool = true) {
         if completed {
             stats.taken += 1
             stats.takenSeconds += isExercise ? remaining : breakLength
@@ -305,7 +323,7 @@ final class Scheduler {
         save()
         leaveBreak()
         // Start the fade before the sound: waking the audio device can stall the main thread.
-        if completed, d.bool(forKey: Key.soundEnd) { playSound() }
+        if completed, sound, d.bool(forKey: Key.soundEnd) { playSound() }
         restart()
     }
 
@@ -376,8 +394,8 @@ final class Scheduler {
         HUD.hideAlerts()
     }
 
-    func playSound() {
-        guard let s = NSSound(named: d.string(forKey: Key.soundName) ?? "Glass") else { return }
+    func playSound(_ name: String? = nil) {
+        guard let s = NSSound(named: name ?? d.string(forKey: Key.soundName) ?? "Glass") else { return }
         s.volume = d.float(forKey: Key.volume)
         s.play()
     }
@@ -408,6 +426,15 @@ final class Scheduler {
         reminderMinutes = (d.integer(forKey: Key.blinkMinutes), d.integer(forKey: Key.postureMinutes))
         nextBlink = next(Key.blinkMinutes)
         nextPosture = next(Key.postureMinutes)
+        customDue = [:]
+    }
+
+    /// Starts the clock for new reminders and restarts one whose interval changed. Editing a title keeps its clock.
+    private func syncCustom(_ list: [CustomReminder]) {
+        customDue = Dictionary(uniqueKeysWithValues: list.map { r in
+            if let e = customDue[r.id], e.minutes == r.minutes { return (r.id, e) }
+            return (r.id, (r.minutes, Date.now.addingTimeInterval(Double(r.minutes) * 60)))
+        })
     }
 
     private func pickCopy() -> (String, String) {
@@ -428,13 +455,6 @@ final class Scheduler {
         ("Look far away", "Twenty feet or more. Your eye muscles relax when they focus far."),
         ("Blink and breathe", "Slow blinks, slow breaths. The screen will still be here."),
         ("Soften your gaze", "Unclench your jaw, drop your shoulders, look into the distance."),
-    ]
-
-    static let headsUpLines = [
-        "Nearly there. Finish your thought.",
-        "A short break is coming up.",
-        "Your eyes will thank you in a moment.",
-        "Wrap up that sentence. Break soon.",
     ]
 
     private static var today: String { Date.now.formatted(.iso8601.year().month().day()) }

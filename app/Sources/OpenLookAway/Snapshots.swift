@@ -25,9 +25,6 @@ enum Snapshots {
         let blurred = Bundle.main.url(forResource: "wall-blue", withExtension: "jpg").flatMap { Backdrop.render($0, .saved(wallpaper: true), limit: 1440) }
         save(BreakView(s: s, backdrop: blurred), size: CGSize(width: 1440, height: 900), to: dir, "break")
 
-        s.stage(remaining: 33)
-        save(HeadsUpCard(s: s, lead: 60, line: Scheduler.headsUpLines[0]).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background { wall },
-             size: CGSize(width: 720, height: 240), to: dir, "headsup")
         s.stage(remaining: 5)
         save(FollowerPill(s: s).frame(maxWidth: .infinity, maxHeight: .infinity).background { wall }, size: CGSize(width: 360, height: 120), to: dir, "follower")
 
