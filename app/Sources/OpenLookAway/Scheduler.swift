@@ -141,13 +141,13 @@ final class Scheduler {
             MainActor.assumeIsolated { Scheduler.shared.tick() }
         }
         timer.tolerance = 0.2
-        // Sleeping the Mac counts as a break.
+        // Sleeping the Mac counts as a break; screen dim/wake only resets the screen break timer.
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             nc.addObserver(forName: name, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated {
                     Scheduler.shared.restart()
-                    Scheduler.shared.resetReminders()
+                    if name == NSWorkspace.didWakeNotification { Scheduler.shared.resetReminders() }
                     Scheduler.shared.probed.at = .distantPast
                 }
             }
@@ -250,8 +250,14 @@ final class Scheduler {
         }
 
         // Reminders keep their own clock across screen breaks; only time away resets them.
-        if reminderMinutes != (d.integer(forKey: Key.blinkMinutes), d.integer(forKey: Key.postureMinutes)) {
-            resetReminders()
+        let blink = d.integer(forKey: Key.blinkMinutes), posture = d.integer(forKey: Key.postureMinutes)
+        if blink != reminderMinutes.blink {
+            reminderMinutes.blink = blink
+            nextBlink = next(Key.blinkMinutes)
+        }
+        if posture != reminderMinutes.posture {
+            reminderMinutes.posture = posture
+            nextPosture = next(Key.postureMinutes)
         }
         let customs = CustomReminder.decode(d.string(forKey: Key.customReminders) ?? "")
         syncCustom(customs)
