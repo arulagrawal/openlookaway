@@ -1,6 +1,6 @@
 # OpenLookAway features
 
-One file per user-facing feature. Each says how to reach it, how to drive it with `scripts/verify.sh`, and what end state proves it works.
+One file per user-facing feature. Each says how to reach it, how to drive it with `.claude/skills/verify/scripts/verify.sh`, and what end state proves it works.
 
 - [Custom reminders](custom-reminders.md): create, edit, fire, collapse, dismiss
 - [Menu panel](menu-panel.md): the popover from the menu bar icon

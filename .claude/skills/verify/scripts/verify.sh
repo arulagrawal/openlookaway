@@ -1,5 +1,5 @@
 #!/bin/bash
-# Drives an isolated copy of OpenLookAway. Usage: scripts/verify.sh <command> [args]
+# Drives an isolated copy of OpenLookAway. Usage: .claude/skills/verify/scripts/verify.sh <command> [args]
 #   build                       build dist/OpenLookAway.app (release, universal)
 #   launch <light|dark> <pane> [app flags...]   start the isolated copy (kills only the previous isolated copy)
 #   seed '<customReminders json>'              write test reminders into the isolated defaults domain
@@ -20,7 +20,7 @@ case "$cmd" in
   build)
     (cd "$ROOT" && scripts/build.sh >/dev/null 2>&1) && echo "built $(stat -f %Sm "$ROOT/dist/OpenLookAway.app/Contents/MacOS/OpenLookAway")" ;;
   launch)
-    appearance=${1:-light}; pane=${2:-Sounds}; shift 2 || true
+    appearance=${1:-light}; pane=${2:-Sounds}; shift $(( $# >= 2 ? 2 : $# ))
     for p in $(pids); do kill "$p"; done; sleep 1
     rm -rf "$APP"; ditto "$ROOT/dist/OpenLookAway.app" "$APP"
     # A separate bundle ID keeps the test defaults away from the real app, and a separate executable name
