@@ -111,6 +111,7 @@ final class Scheduler {
     private var away: Date?
     /// When a timed break ends on the wall clock, so time spent asleep still counts toward it.
     private var breakEndsAt: Date?
+    private var breakTimer: Timer?
     private var stretch = 0
     private var nextBlink = Date.distantFuture
     private var nextPosture = Date.distantFuture
@@ -146,7 +147,11 @@ final class Scheduler {
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             nc.addObserver(forName: name, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated {
-                    Scheduler.shared.restart()
+                    if Scheduler.shared.phase == .onBreak {
+                        if Scheduler.shared.breakEndsAt != nil { Scheduler.shared.breakTick() }
+                    } else {
+                        Scheduler.shared.restart()
+                    }
                     if name == NSWorkspace.didWakeNotification { Scheduler.shared.resetReminders() }
                     Scheduler.shared.probed.at = .distantPast
                 }
@@ -170,19 +175,7 @@ final class Scheduler {
 
     private func tick() {
         if stats.day != Self.today { stats = DayStats(day: Self.today); save() }
-        if phase == .onBreak {
-            if isExercise { remaining += 1; return }
-            var overslept = false
-            if let end = breakEndsAt {
-                remaining = max(0, Int(end.timeIntervalSinceNow.rounded(.up)))
-                // Ticks stop while the Mac sleeps, so a break that ended long ago ended while they were away.
-                overslept = end.timeIntervalSinceNow < -3
-            } else {
-                remaining -= 1
-            }
-            if remaining <= 0 { endBreak(completed: true, sound: !overslept) }
-            return
-        }
+        if phase == .onBreak { return }
         if let until = pausedUntil {
             if until > .now { return }
             pausedUntil = nil
@@ -281,6 +274,40 @@ final class Scheduler {
         if remaining <= 0 { startBreak() }
     }
 
+    private func breakTick() {
+        guard phase == .onBreak else {
+            breakTimer?.invalidate()
+            breakTimer = nil
+            return
+        }
+        if isExercise {
+            remaining += 1
+            scheduleBreakTick(at: .now.addingTimeInterval(1))
+            return
+        }
+        guard let end = breakEndsAt else { return }
+        let left = end.timeIntervalSinceNow
+        if left <= 0.05 {
+            remaining = 0
+            // Ticks stop while the Mac sleeps, so a break that ended long ago ended while they were away.
+            endBreak(completed: true, sound: left >= -3)
+            return
+        }
+        let next = min(breakLength, max(1, Int(left.rounded())))
+        remaining = next
+        scheduleBreakTick(at: end.addingTimeInterval(-Double(next - 1)))
+    }
+
+    private func scheduleBreakTick(at fireDate: Date) {
+        breakTimer?.invalidate()
+        let timer = Timer(fire: fireDate, interval: 0, repeats: false) { _ in
+            MainActor.assumeIsolated { Scheduler.shared.breakTick() }
+        }
+        timer.tolerance = 0
+        RunLoop.main.add(timer, forMode: .common)
+        breakTimer = timer
+    }
+
     /// Conditions that freeze the timer. A playing video holds the break back instead, so it beats fullscreen.
     private func autoPause(video: System.VideoPlayback, deferVideo: Bool, ignoreBrowser: Bool) -> String? {
         micApp = nil
@@ -305,18 +332,27 @@ final class Scheduler {
     // MARK: - Actions
 
     func startBreak() {
+        breakTimer?.invalidate()
+        breakTimer = nil
         let every = d.integer(forKey: Key.longBreakEvery)
         isExercise = d.bool(forKey: Key.exercise)
         isLongBreak = !isExercise && every > 0 && breaksSinceLong + 1 >= every
         breakLength = isExercise ? 0 : isLongBreak ? d.integer(forKey: Key.longBreakMinutes) * 60 : d.integer(forKey: Key.breakSeconds)
         remaining = breakLength
-        breakEndsAt = isExercise ? nil : .now.addingTimeInterval(Double(breakLength))
         (title, message) = pickCopy()
         phase = .onBreak
         pausedUntil = nil
         HUD.hideAlerts()
         previousApp = NSWorkspace.shared.frontmostApplication
         Overlay.show(self)
+        if isExercise {
+            breakEndsAt = nil
+            scheduleBreakTick(at: .now.addingTimeInterval(1))
+        } else {
+            let end = Date.now.addingTimeInterval(Double(breakLength))
+            breakEndsAt = end
+            scheduleBreakTick(at: end.addingTimeInterval(-Double(max(0, breakLength - 1))))
+        }
         if d.bool(forKey: Key.soundStart) { playSound() }
         if d.bool(forKey: Key.lockOnBreak) { System.lockScreen() }
     }
@@ -337,6 +373,9 @@ final class Scheduler {
     }
 
     private func leaveBreak() {
+        breakTimer?.invalidate()
+        breakTimer = nil
+        breakEndsAt = nil
         finalBreakTime = max(0, remaining)
         phase = .working
         Overlay.hide(returningTo: previousApp)
