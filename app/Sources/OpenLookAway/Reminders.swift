@@ -94,21 +94,24 @@ final class ReminderActor: StageActor {
     /// Title size as a share of the pill's height.
     private static let font = 0.3
 
-    /// `restore` runs when the orb is clicked, so the stage can clear the way before it opens again.
-    init?(_ r: CustomReminder, home: CGPoint, orbTop: CGFloat, restore: @escaping (ReminderActor) -> Void) {
+    /// `place` picks the resting centre once the title's width is known. `restore` runs when the orb is clicked, so the
+    /// stage can clear the way before it opens again.
+    init?(_ r: CustomReminder, place: (ScreenSpot.Reach) -> CGPoint, orbTop: CGFloat, restore: @escaping (ReminderActor) -> Void) {
         let h = r.size.height
         guard let title = render(glowing(HStack(spacing: h * 0.18) { Image(systemName: r.symbol); Text(r.title).lineLimit(1) }, size: h * Self.font)),
               let glyph = render(glowing(Image(systemName: r.symbol), size: h * 0.3)),
               let check = render(glowing(Image(systemName: "checkmark"), size: h * 0.34)) else { return nil }
         reminder = r
-        self.home = home
         self.restore = restore
         height = h
         orbSize = max(30, h * 0.58)
         gap = h * 0.2
-        orbCenter = CGPoint(x: home.x, y: orbTop + orbSize / 2)
         // The label image carries its glow padding, one font size on each side.
         pillWidth = title.1.width + h * (0.92 - 2 * Self.font)
+        // A sticky pill shifts aside as its check buds out, so the pair stays centred on home.
+        let home = place(.pill(CGSize(width: pillWidth + (r.sticky ? gap + h : 0), height: h)))
+        self.home = home
+        orbCenter = CGPoint(x: home.x, y: orbTop + orbSize / 2)
         nextGlassGroup += 1
         group = nextGlassGroup
         self.title = title
@@ -348,7 +351,8 @@ extension Stage {
     func remind(_ r: CustomReminder) -> Bool {
         if r.sticky, sticky != nil { return false }
         makeRoom(except: nil)
-        guard let actor = ReminderActor(r, home: home, orbTop: orbTop, restore: { [weak self] a in
+        let size = screenFrame.size, usable = usable
+        guard let actor = ReminderActor(r, place: { r.spot.home(stage: size, usable: usable, reach: $0) }, orbTop: orbTop, restore: { [weak self] a in
             self?.makeRoom(except: a)
             a.expand()
         }) else { return false }

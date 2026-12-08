@@ -98,9 +98,6 @@ final class Stage: NSObject {
         return s.frame.maxY - s.visibleFrame.maxY
     }
 
-    /// Where reminders appear: centred, a little above the middle.
-    var home: CGPoint { ScreenSpot.center.home(stage: screenFrame.size, usable: usable, reach: .orb) }
-
     /// The stage clear of the menu bar and Dock, in stage points.
     var usable: CGRect {
         let v = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
