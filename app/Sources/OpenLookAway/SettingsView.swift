@@ -80,7 +80,6 @@ struct SettingsView: View {
 private struct GeneralPane: View {
     @AppStorage(Key.showTimerInMenuBar) private var showTimer = true
     @ViewState private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    @ViewState private var capture = ScreenRecording.allowed
 
     var body: some View {
         Section {
@@ -91,20 +90,6 @@ private struct GeneralPane: View {
             Toggle("Show countdown in the menu bar", isOn: $showTimer)
         }
         .tint(.brandPink)
-        Section {
-            LabeledContent("Screen Recording") {
-                if capture {
-                    Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                } else {
-                    Button("Allow…") { ScreenRecording.request() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.brandPink)
-                }
-            }
-        } footer: {
-            Footnote("Reminders refract and ripple the screen behind them, which needs Screen Recording. Nothing is recorded, saved or sent.")
-        }
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in capture = ScreenRecording.allowed }
         Section {
             LabeledContent("Updates") {
                 Button("Check for Updates…") { Updater.shared.checkInteractively() }

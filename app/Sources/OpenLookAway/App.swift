@@ -8,8 +8,8 @@ struct OpenLookAwayApp: App {
 
     init() {
         Snapshots.runIfRequested()
-        // First launch: start at login and open onboarding, which asks for Screen Recording and then says where the
-        // app lives, since menu bar apps are otherwise invisible. `-showOnboarding YES` opens it again.
+        // First launch: start at login and open the welcome window so the user sees where the
+        // menu bar app lives. `-showOnboarding YES` opens it again.
         let first = !UserDefaults.standard.bool(forKey: "launched")
         if first {
             UserDefaults.standard.set(true, forKey: "launched")

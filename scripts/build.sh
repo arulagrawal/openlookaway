@@ -44,8 +44,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
-# Sign with SIGN_IDENTITY or a local "OpenLookAway Dev" certificate when available so macOS
-# preserves Screen Recording permission across rebuilds; fall back to ad-hoc signing otherwise.
+# Sign with SIGN_IDENTITY or a local "OpenLookAway Dev" certificate when available; fall back to ad-hoc signing otherwise.
 IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(OpenLookAway Dev\)".*/\1/p' | head -1)}"
 codesign --force --sign "${IDENTITY:--}" "$APP"
 (cd dist && ditto -c -k --keepParent "OpenLookAway.app" OpenLookAway.zip)
