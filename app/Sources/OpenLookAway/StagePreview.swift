@@ -1,21 +1,32 @@
 import AppKit
 import SwiftUI
 
-/// A miniature of the main screen that loops the real nudge, drawn by the real glass renderer, at `spot`.
-struct NudgePreview: NSViewRepresentable {
-    let kind: HUD.Nudge
-    let spot: ScreenSpot
+/// A miniature of the main screen that loops a real nudge or reminder, drawn by the real glass renderer, at its spot.
+struct StagePreview: NSViewRepresentable {
+    enum Item: Equatable {
+        case nudge(HUD.Nudge, ScreenSpot)
+        case reminder(CustomReminder)
 
-    func makeNSView(context: Context) -> NudgePreviewView { NudgePreviewView(kind: kind, spot: spot) }
-    func updateNSView(_ view: NudgePreviewView, context: Context) { view.spot = spot }
+        var spot: ScreenSpot {
+            switch self {
+            case .nudge(_, let spot): spot
+            case .reminder(let r): r.spot
+            }
+        }
+    }
+
+    let item: Item
+
+    func makeNSView(context: Context) -> StagePreviewView { StagePreviewView(item: item) }
+    func updateNSView(_ view: StagePreviewView, context: Context) { view.item = item }
 }
 
-/// Plays a `NudgeActor` on a stage that stands for the main screen shrunk to `width` points, so the 80pt orb keeps its
-/// tuned bevels and ink and only the render scale changes. Spots come from `ScreenSpot.home` on the real screen, scaled
-/// down, so the miniature places the orb where the real one goes. The display link runs only while an actor is alive
-/// and the preview is on screen.
+/// Plays a `NudgeActor` or `ReminderActor` on a stage that stands for the main screen shrunk to `width` points, so the
+/// glass keeps its tuned bevels and ink and only the render scale changes. Spots come from `ScreenSpot.home` on the real
+/// screen, scaled down, so the miniature places the body where the real one goes. The display link runs only while an
+/// actor is alive and the preview is on screen.
 @MainActor
-final class NudgePreviewView: NSView {
+final class StagePreviewView: NSView {
     /// The miniature screen's width in stage points. The orb takes about a seventh of it, large enough to read.
     static let width = 560.0
     /// Pause between plays, so each loop reads as a fresh arrival.
@@ -23,21 +34,22 @@ final class NudgePreviewView: NSView {
 
     static var aspect: CGFloat { Stage.shared.screenFrame.width / Stage.shared.screenFrame.height }
 
-    private let kind: HUD.Nudge
-    var spot: ScreenSpot {
-        didSet { if spot != oldValue { replay() } }
+    /// How long a sticky reminder waits before the preview presses its check, so the loop moves on.
+    private static let press = 4.2
+
+    var item: StagePreview.Item {
+        didSet { if item != oldValue { replay() } }
     }
     private let metal = CAMetalLayer()
     private var link: CADisplayLink?
     private var lastTime: CFTimeInterval?
-    private var actor: NudgeActor?
+    private var actor: StageActor?
     private var nextPlay: Timer?
     private var backdrop: (image: CGImage, texture: MTLTexture)?
     private var observers: [NSObjectProtocol] = []
 
-    init(kind: HUD.Nudge, spot: ScreenSpot) {
-        self.kind = kind
-        self.spot = spot
+    init(item: StagePreview.Item) {
+        self.item = item
         super.init(frame: .zero)
         let root = CALayer()
         root.cornerRadius = 8
@@ -52,7 +64,7 @@ final class NudgePreviewView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Clicks go to the SwiftUI view around it, which plays the nudge on screen.
+    /// Clicks go to the SwiftUI view around it, which plays the item on screen.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     private func refreshBackdrop() {
@@ -116,11 +128,23 @@ final class NudgePreviewView: NSView {
         if !shown { stop() } else if actor == nil, nextPlay == nil { replay() }
     }
 
-    /// Starts the nudge over from its arrival, if anyone can see it.
+    /// Starts the item over from its arrival, if anyone can see it.
     private func replay() {
         stop()
         guard shown, let link else { return }
-        actor = NudgeActor(kind, home: home)
+        switch item {
+        case .nudge(let kind, _):
+            actor = NudgeActor(kind, home: place(.orb))
+        case .reminder(let r):
+            let top = Stage.shared.usable.minY * Self.width / Stage.shared.screenFrame.width + 8
+            let a = ReminderActor(r, place: place, orbTop: top, restore: { _ in })
+            actor = a
+            if r.sticky {
+                nextPlay = Timer.scheduledTimer(withTimeInterval: Self.press, repeats: false) { _ in
+                    MainActor.assumeIsolated { a?.dismiss() }
+                }
+            }
+        }
         lastTime = nil
         link.isPaused = false
     }
@@ -154,12 +178,13 @@ final class NudgePreviewView: NSView {
         return CGSize(width: width, height: width * s.height / s.width)
     }
 
-    /// The real spot scaled down, then nudged inward just enough that the resting orb is never cut by the frame.
-    private var home: CGPoint {
+    /// The real spot scaled down, then nudged inward just enough that the resting body is never cut by the frame. The body
+    /// keeps its true size, so it is larger than the miniature's scale and needs the room.
+    private func place(_ reach: ScreenSpot.Reach) -> CGPoint {
         let s = Stage.shared, f = Self.width / s.screenFrame.width
-        let p = spot.home(stage: s.screenFrame.size, usable: s.usable, reach: .orb)
-        let size = Self.stage, inset = 48.0
-        return CGPoint(x: min(max(p.x * f, inset), size.width - inset), y: min(max(p.y * f, inset), size.height - inset))
+        let p = item.spot.home(stage: s.screenFrame.size, usable: s.usable, reach: reach)
+        let size = Self.stage, x = reach.body.width / 2 + 8, y = reach.body.height / 2 + 8
+        return CGPoint(x: min(max(p.x * f, x), size.width - x), y: min(max(p.y * f, y), size.height - y))
     }
 
     private func render() {
