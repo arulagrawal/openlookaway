@@ -17,7 +17,7 @@ $S launch dark "Wellness Reminders" -showNudge posture; $S shot posture center
 $S launch dark "Wellness Reminders" -showNudge blink;   $S shot blink center
 ```
 Shoot in the same command line as `launch`. The nudge fires 1 s after start and starts leaving 2.7 s (blink) or 3.0 s (posture) later, finishing around 4.4 to 4.7 s after launch, and `launch` itself returns after about 3 s. Expect the orb with an arrow (posture) or the mascot face (blink).
-Scheduler path: `defaults write com.yoelgal.openlookaway.test blinkMinutes -int 1` before `launch` (without `-showNudge`). Shoot `center` once a second from about 59 s after launch; the blink lasts about 3 s.
+Scheduler path: `$S guest 'defaults write com.yoelgal.openlookaway.test blinkMinutes -int 1'` before `launch` (without `-showNudge`). Shoot `center` once a second from about 59 s after launch; the blink lasts about 3 s.
 
 ## Gotchas
 - `-showNudge` ignores anything other than `posture` or `blink`.

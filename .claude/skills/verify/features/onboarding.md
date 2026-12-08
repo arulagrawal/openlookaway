@@ -13,9 +13,9 @@ It opens once on first launch. Afterwards, Settings, General has the Screen Reco
 ```
 $S launch light General -showOnboarding YES; $S shot onboarding 590,120,560,620          # not allowed
 VERIFY_DIRECT=1 $S launch light General -showOnboarding YES; $S shot onboarding-ok 590,120,560,620   # allowed
-.claude/skills/verify/scripts/parity/bin/click 864 593; sleep 1.5; $S shot welcome 600,40,530,120          # Get Started, then the pill
+$S click 864 570; sleep 1.5; $S shot welcome 600,40,530,120          # Get Started, then the pill
 ```
-The window is centred, so the crop and the Get Started point assume a 1728-point-wide screen.
+The window is centred, so the crop and the Get Started point assume the VM's 1728 x 1117-point screen.
 
 ## Gotchas
 - Do not press "Allow Screen Recording" in a copy launched without `VERIFY_DIRECT=1`. It would add a real permission entry for the test bundle.
