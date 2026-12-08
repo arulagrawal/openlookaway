@@ -268,8 +268,6 @@ private struct AppListSection: View {
 }
 
 private struct WellnessPane: View {
-    @AppStorage(Key.blinkMinutes) private var blink = 0
-    @AppStorage(Key.postureMinutes) private var posture = 30
     @AppStorage(Key.customReminders) private var json = "[]"
 
     private var reminders: Binding<[CustomReminder]> {
@@ -277,28 +275,15 @@ private struct WellnessPane: View {
     }
 
     var body: some View {
+        // In the header, the grouped form draws no box around the cards, so each stands on its own.
         Section {
-            Picker(selection: $posture) {
-                Text("Off").tag(0)
-                ForEach([15, 20, 30, 45, 60], id: \.self) { Text("Every \($0) minutes").tag($0) }
-            } label: {
-                Text("Posture reminder")
-            }
-            Picker(selection: $blink) {
-                Text("Off").tag(0)
-                ForEach([10, 15, 20, 30], id: \.self) { Text("Every \($0) minutes").tag($0) }
-            } label: {
-                Text("Blink reminder")
+        } header: {
+            HStack(alignment: .top, spacing: 16) {
+                NudgeCard(kind: .posture)
+                NudgeCard(kind: .blink)
             }
         } footer: {
-            Footnote("A small animated nudge appears for a few seconds, then gets out of your way.")
-        }
-        Section {
-            HStack(spacing: 10) {
-                Button { HUD.nudge(.posture) } label: { Label("Preview posture", systemImage: "play.fill") }
-                Button { HUD.nudge(.blink) } label: { Label("Preview blink", systemImage: "play.fill") }
-            }
-            .buttonStyle(.bordered)
+            Footnote("A small animated nudge appears for a few seconds, then gets out of your way. Click a preview to see it on your screen.")
         }
         Section {
             ForEach(reminders) { $r in ReminderEditor(reminder: $r) { reminders.wrappedValue.removeAll { $0.id == r.id } } }
@@ -310,6 +295,147 @@ private struct WellnessPane: View {
         } footer: {
             Footnote("Up to \(CustomReminder.limit). A sticky reminder stays until you press Done, and shrinks to a small orb if another reminder appears.")
         }
+    }
+}
+
+/// One wellness nudge: a live preview at its chosen spot, which plays the nudge for real when clicked, over its settings.
+private struct NudgeCard: View {
+    let kind: HUD.Nudge
+    /// 0 is off.
+    @AppStorage private var minutes: Int
+    /// The interval that turning the nudge back on restores.
+    @AppStorage private var last: Int
+    @AppStorage private var spot: NudgeSpot
+    @ViewState private var hovering = false
+
+    init(kind: HUD.Nudge) {
+        self.kind = kind
+        let posture = kind == .posture
+        _minutes = AppStorage(wrappedValue: posture ? 30 : 0, posture ? Key.postureMinutes : Key.blinkMinutes)
+        _last = AppStorage(wrappedValue: posture ? 30 : 20, posture ? Key.postureLastMinutes : Key.blinkLastMinutes)
+        _spot = AppStorage(wrappedValue: .center, kind.spotKey)
+    }
+
+    private var title: String { kind == .posture ? "Posture Reminder" : "Blink Reminder" }
+    private var blurb: String {
+        kind == .posture ? "Reminds you to sit up straight and ease the strain on your neck and back."
+            : "Reminds you to blink, so your eyes don't dry out while you focus."
+    }
+    private var options: [Int] { kind == .posture ? [15, 20, 30, 45, 60] : [10, 15, 20, 30] }
+
+    private var enabled: Binding<Bool> {
+        Binding(get: { minutes > 0 }, set: { on in
+            if on { minutes = last } else { last = minutes; minutes = 0 }
+        })
+    }
+
+    private var interval: Binding<Int> {
+        Binding(get: { minutes > 0 ? minutes : last }, set: { minutes = $0 })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Text(title).font(.headline)
+                Button { HUD.nudge(kind) } label: { Image(systemName: "play.circle").font(.system(size: 15)) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Show it on your screen")
+            }
+            Text(blurb)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(2, reservesSpace: true)
+                .fixedSize(horizontal: false, vertical: true)
+            NudgePreview(kind: kind, spot: spot)
+                .aspectRatio(NudgePreviewView.aspect, contentMode: .fit)
+                .overlay(RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(hovering ? Color.brandPink : .primary.opacity(0.12), lineWidth: hovering ? 2 : 1))
+                .contentShape(Rectangle())
+                .onTapGesture { HUD.nudge(kind) }
+                .onHover { hovering = $0 }
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .help("Click to show it on your screen")
+            VStack(spacing: 0) {
+                row("Enabled") {
+                    Toggle("Enabled", isOn: enabled).toggleStyle(.switch).controlSize(.small).labelsHidden().tint(.brandPink)
+                }
+                Divider()
+                row("Show every") {
+                    Picker("Show every", selection: interval) {
+                        ForEach(options, id: \.self) { Text("\($0) minutes").tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .disabled(minutes == 0)
+                }
+                Divider()
+                row("Position") { SpotGrid(selection: $spot) }
+            }
+            .padding(.horizontal, 12)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.08), lineWidth: 1))
+        }
+        // The section header styles its content as a heading, so set the body text back.
+        .font(.body)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func row<Control: View>(_ title: String, @ViewBuilder _ control: () -> Control) -> some View {
+        HStack(alignment: .center) {
+            Text(title)
+            Spacer(minLength: 8)
+            control()
+        }
+        .padding(.vertical, 7)
+    }
+}
+
+/// Nine dots on a little brand-coloured screen. The ringed one is where the nudge appears.
+private struct SpotGrid: View {
+    @Binding var selection: NudgeSpot
+    @ViewState private var hovered: NudgeSpot?
+
+    var body: some View {
+        Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+            ForEach(0..<3, id: \.self) { row in
+                GridRow {
+                    ForEach(0..<3, id: \.self) { col in dot(NudgeSpot(rawValue: row * 3 + col) ?? .center) }
+                }
+            }
+        }
+        .padding(3)
+        .frame(width: 96, height: 60)
+        .background(LinearGradient(colors: [.brandPink, .brandOrange], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+        .animation(.spring(duration: 0.25), value: selection)
+        .animation(.easeOut(duration: 0.12), value: hovered)
+    }
+
+    private func dot(_ s: NudgeSpot) -> some View {
+        let on = s == selection, hover = hovered == s
+        return Button { selection = s } label: {
+            ZStack {
+                Circle()
+                    .fill(.white.opacity(on ? 1 : hover ? 0.8 : 0.45))
+                    .frame(width: on ? 14 : hover ? 11 : 9)
+                    .shadow(color: .black.opacity(on ? 0.25 : 0), radius: 2, y: 1)
+                Circle().fill(Color.brandPink).frame(width: on ? 6 : 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 ? s : (hovered == s ? nil : hovered) }
+        .accessibilityLabel(s.name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+private extension NudgeSpot {
+    var name: String {
+        ["Top left", "Top", "Top right", "Left", "Center", "Right", "Bottom left", "Bottom", "Bottom right"][rawValue]
     }
 }
 
