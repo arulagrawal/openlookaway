@@ -15,6 +15,7 @@ enum Key {
     static let exerciseName = "exerciseName"
     static let headsUpLead = "headsUpLead"        // seconds before a break, 0 = off
     static let headsUpVisible = "headsUpVisible"  // seconds the card stays up
+    static let headsUpSound = "headsUpSound"      // sound name played with the card, "" = silent
     static let floatingCountdown = "floatingCountdown"
     static let alertPosition = "alertPosition"    // 0 left, 1 centre, 2 right
     static let idleResetMinutes = "idleResetMinutes"
@@ -48,7 +49,7 @@ enum Key {
         workMinutes: 20, breakSeconds: 20, longBreakEvery: 3, longBreakMinutes: 5,
         breakMode: 0, snoozesPerDay: 3, escAction: 0, lockOnBreak: false,
         exercise: false, exerciseName: "pull-ups",
-        headsUpLead: 60, headsUpVisible: 8, floatingCountdown: true, alertPosition: 1,
+        headsUpLead: 60, headsUpVisible: 8, headsUpSound: "", floatingCountdown: true, alertPosition: 1,
         idleResetMinutes: 5, pauseForCalls: true, pauseForVideo: false, ignoreBrowserVideo: false, ignoredVideoApps: ["com.vorssaint.utils"], pauseForFullscreen: false,
         blinkMinutes: 0, postureMinutes: 30, customReminders: "[]",
         soundStart: false, soundEnd: true, soundName: "Glass", volume: 0.7,
@@ -61,6 +62,25 @@ enum Key {
 }
 
 private let d = UserDefaults.standard
+
+/// Every sound the pickers offer, in menu groups: chimes bundled from app/Sounds, the macOS alert sounds,
+/// and the macOS alert tones closest to Glass in loudness. A tone missing from this macOS version is left out.
+enum Sounds {
+    private static let tones = URL(fileURLWithPath: "/System/Library/PrivateFrameworks/ToneLibrary.framework/Resources/AlertTones/Modern")
+
+    static let groups = [
+        (Bundle.main.urls(forResourcesWithExtension: "m4a", subdirectory: nil) ?? []).map { $0.deletingPathExtension().lastPathComponent }.sorted(),
+        ["Glass", "Tink", "Purr", "Hero", "Ping", "Pop", "Submarine", "Blow", "Bottle", "Frog", "Funk", "Morse", "Sosumi"],
+        ["Bamboo", "Chord", "Circles", "Complete", "Hello", "Note", "Pulse"].filter { FileManager.default.fileExists(atPath: tone($0).path) },
+    ]
+
+    private static func tone(_ name: String) -> URL { tones.appendingPathComponent("\(name).m4r") }
+
+    /// Glass when the sound is gone, say a tone a macOS update removed, so a chosen sound never turns silent.
+    static func sound(_ name: String) -> NSSound? {
+        NSSound(named: name) ?? NSSound(contentsOf: tone(name), byReference: true) ?? NSSound(named: "Glass")
+    }
+}
 
 /// Today's numbers, persisted as JSON and reset at midnight.
 struct DayStats: Codable {
@@ -443,7 +463,7 @@ final class Scheduler {
     }
 
     func playSound(_ name: String? = nil) {
-        guard let s = NSSound(named: name ?? d.string(forKey: Key.soundName) ?? "Glass") else { return }
+        guard let s = Sounds.sound(name ?? d.string(forKey: Key.soundName) ?? "Glass") else { return }
         s.volume = d.float(forKey: Key.volume)
         s.play()
     }

@@ -17,6 +17,7 @@ enum HUD {
         let visible = Double(UserDefaults.standard.integer(forKey: Key.headsUpVisible))
         let snoozes = s.snoozesLeft > 0 ? [1, 5, 15].map { m in ("+\(m)", { s.snooze(minutes: m) }) } : []
         show(HeadsUpActor(text: { clock(s.remaining) }, buttons: snoozes, lifetime: max(visible, 3)))
+        if let name = UserDefaults.standard.string(forKey: Key.headsUpSound), !name.isEmpty { s.playSound(name) }
     }
 
     /// Short message in the heads-up spot (used for the first-launch hello).

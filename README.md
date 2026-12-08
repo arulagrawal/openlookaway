@@ -40,7 +40,7 @@ Or run this after dragging it to Applications: `xattr -dr com.apple.quarantine "
 ## Features
 
 - **Gentle breaks.** Every 20 minutes (you choose), your wallpaper blurs into a calm break screen with a countdown. Longer stretch breaks every few rounds.
-- **A heads-up first.** A card drops in before each break: start now, or push it back 1, 5 or 15 minutes. In the last five seconds a small countdown follows your cursor.
+- **A heads-up first.** A card drops in before each break: start now, or push it back 1, 5 or 15 minutes. It can play a short chime, so you don't miss it. In the last five seconds a small countdown follows your cursor.
 - **Your rules.** Casual (skip anytime), Balanced (skip after a pause) or Hardcore (no skips), plus a daily snooze budget. Double Esc to skip or snooze, and one click to lock your Mac.
 - **Smart pause.** Waits during calls and meetings, and optionally during video playback or fullscreen apps. Stepping away counts as a natural break.
 - **Exercise breaks.** Swap resting for reps: the break screen turns orange, tells you to do your pull-ups (or anything), and waits until you click Done.
@@ -69,6 +69,8 @@ make install              # copies it to /Applications and relaunches it
 Needs Xcode 15+ (or the Command Line Tools with Swift 5.9+). Releases are built by GitHub Actions from tags (`git tag v1.2.3 && git push --tags`).
 
 ## Credits
+
+The bundled chimes are CC0 recordings from Freesound, listed in [app/Sounds/CREDITS.txt](app/Sounds/CREDITS.txt).
 
 Inspired by [LookAway](https://lookaway.com), a polished paid app. If you want iPhone sync, Live Activities, and more, go buy it. This project isn't affiliated with it.
 
