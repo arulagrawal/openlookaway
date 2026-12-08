@@ -99,7 +99,13 @@ final class Stage: NSObject {
     }
 
     /// Where reminders appear: centred, a little above the middle.
-    var home: CGPoint { CGPoint(x: screenFrame.width / 2, y: screenFrame.height * 0.32) }
+    var home: CGPoint { NudgeSpot.center.home(stage: screenFrame.size, usable: usable) }
+
+    /// The stage clear of the menu bar and Dock, in stage points.
+    var usable: CGRect {
+        let v = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        return CGRect(x: v.minX - screenFrame.minX, y: screenFrame.maxY - v.maxY, width: v.width, height: v.height)
+    }
 
     func add(_ actor: StageActor) {
         guard let renderer = GlassRenderer.shared else { return }

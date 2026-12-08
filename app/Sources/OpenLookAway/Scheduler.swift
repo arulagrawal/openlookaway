@@ -26,6 +26,8 @@ enum Key {
     static let pauseForFullscreen = "pauseForFullscreen"
     static let blinkMinutes = "blinkMinutes"
     static let postureMinutes = "postureMinutes"
+    static let blinkSpot = "blinkSpot"            // NudgeSpot raw value
+    static let postureSpot = "postureSpot"
     static let soundStart = "soundStart"
     static let soundEnd = "soundEnd"
     static let soundName = "soundName"
@@ -52,6 +54,7 @@ enum Key {
         headsUpLead: 60, headsUpVisible: 8, headsUpSound: "", floatingCountdown: true, alertPosition: 1,
         idleResetMinutes: 5, pauseForCalls: true, pauseForVideo: false, ignoreBrowserVideo: false, ignoredVideoApps: ["com.vorssaint.utils"], pauseForFullscreen: false,
         blinkMinutes: 0, postureMinutes: 30, customReminders: "[]",
+        blinkSpot: NudgeSpot.center.rawValue, postureSpot: NudgeSpot.center.rawValue,
         soundStart: false, soundEnd: true, soundName: "Glass", volume: 0.7,
         showBreakClock: true, showWindowsBehindBreak: true, windowBlur: 0.65, backgroundOpacity: 0.20, wallpaperSigma: 60.0,
         background: 0, customImage: "", customMessages: "", showTimerInMenuBar: true,
