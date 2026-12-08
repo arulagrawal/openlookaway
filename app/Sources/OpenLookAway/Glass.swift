@@ -134,9 +134,8 @@ final class GlassRenderer {
         return t
     }
 
-    /// `backdrop` is the captured screen and the stage rect it covers, in points.
-    /// Pass `drawBodies: false` when `SDFGlassCanvas` renders the glass bodies beneath this Metal layer.
-    func draw(_ scene: GlassScene, in layer: CAMetalLayer, backdrop: (texture: MTLTexture, rect: CGRect)?, scale: CGFloat, drawBodies: Bool = true) {
+    /// Draws SDF-clipped labels (and fallback Metal bodies/ripples when `SDFGlassCanvas` is unavailable).
+    func draw(_ scene: GlassScene, in layer: CAMetalLayer, scale: CGFloat, drawBodies: Bool = true, drawRipples: Bool = true) {
         guard let drawable = layer.nextDrawable(), let cb = queue.makeCommandBuffer() else { return }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = drawable.texture
@@ -161,22 +160,22 @@ final class GlassRenderer {
                 [SIMD4(Float(r.center.x) * s, Float(r.center.y) * s, Float(r.size.width / 2) * s, Float(r.size.height / 2) * s),
                  SIMD4(Float(min(r.size.width, r.size.height) / 2) * s, Float(r.progress), 0, 0)]
             }
-            var u = SIMD4(Float(size.width), Float(size.height), s, backdrop == nil ? 0 : 1)
-            var glassCounts = SIMD4(Float(drawBodies ? scene.bodies.count : 0), Float(scene.ripples.count), 12, scene.light ? 1 : 0)
-            var labelCounts = SIMD4(Float(scene.bodies.count), Float(scene.ripples.count), 12, scene.light ? 1 : 0)
-            let br = backdrop?.rect ?? CGRect(x: 0, y: 0, width: 1, height: 1)
-            var backRect = SIMD4(Float(br.minX) * s, Float(br.minY) * s, Float(br.width) * s, Float(br.height) * s)
+            var u = SIMD4(Float(size.width), Float(size.height), s, 0)
+            let rippleCount = drawRipples ? scene.ripples.count : 0
+            var glassCounts = SIMD4(Float(drawBodies ? scene.bodies.count : 0), Float(rippleCount), 12, scene.light ? 1 : 0)
+            var labelCounts = SIMD4(Float(scene.bodies.count), Float(rippleCount), 12, scene.light ? 1 : 0)
+            var backRect = SIMD4<Float>(0, 0, 1, 1)
             if bodies.isEmpty { bodies = [.zero, .zero] }
             if ripples.isEmpty { ripples = [.zero, .zero] }
 
-            if drawBodies || !scene.ripples.isEmpty {
+            if drawBodies || rippleCount > 0 {
                 enc.setRenderPipelineState(glass)
                 enc.setFragmentBytes(&u, length: 16, index: 0)
                 enc.setFragmentBytes(bodies, length: bodies.count * 16, index: 1)
                 enc.setFragmentBytes(ripples, length: ripples.count * 16, index: 2)
                 enc.setFragmentBytes(&glassCounts, length: 16, index: 3)
                 enc.setFragmentBytes(&backRect, length: 16, index: 4)
-                enc.setFragmentTexture(backdrop?.texture, index: 0)
+                enc.setFragmentTexture(nil, index: 0)
                 enc.setFragmentSamplerState(sampler, index: 0)
                 enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             }
