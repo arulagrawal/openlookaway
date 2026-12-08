@@ -110,6 +110,16 @@ private enum CoreAnimationSPI {
         return makeFilter("glassBackground") != nil
     }()
 
+    static let supportsDisplacementRipple: Bool = {
+        guard isAvailable else { return false }
+        return makeFilter("displacementMap") != nil
+            && makeFilter("colorMatrix") != nil
+            && makeFilter("plusL") != nil
+    }()
+
+    static let rippleMapImage: CGImage = makeRippleMapImage()
+    static let rippleSheenImage: CGImage = makeRippleSheenImage()
+
     static func makeObject(_ className: String) -> NSObject? {
         guard let cls = NSClassFromString(className) as? NSObject.Type else { return nil }
         return cls.init()
@@ -126,6 +136,16 @@ private enum CoreAnimationSPI {
         return cls.perform(sel, with: type)?.takeUnretainedValue() as? NSObject
     }
 
+    static func makeChannelColorMatrix(channel: Int) -> NSValue {
+        var m = RawColorMatrix()
+        switch channel {
+        case 0: m.m11 = 1
+        case 1: m.m22 = 1
+        default: m.m33 = 1
+        }
+        return NSValue(bytes: &m, objCType: "{CAColorMatrix=ffffffffffffffffffff}")
+    }
+
     static func setGlassKey(_ key: String, _ value: Any, on filter: NSObject) {
         if supportedGlassKeys.isEmpty || supportedGlassKeys.contains(key) {
             filter.setValue(value, forKey: key)
@@ -137,19 +157,95 @@ private enum CoreAnimationSPI {
             backdrop.setValue(value, forKeyPath: "filters.glassBackground.\(key)")
         }
     }
+
+    private struct RawColorMatrix {
+        var m11: Float = 0, m12: Float = 0, m13: Float = 0, m14: Float = 0, m15: Float = 0
+        var m21: Float = 0, m22: Float = 0, m23: Float = 0, m24: Float = 0, m25: Float = 0
+        var m31: Float = 0, m32: Float = 0, m33: Float = 0, m34: Float = 0, m35: Float = 0
+        var m41: Float = 0, m42: Float = 0, m43: Float = 0, m44: Float = 1, m45: Float = 0
+    }
+
+    /// Static 512x512 dual-crest radial normal map centered at 128 (0.501961) so pixels outside the ring stay neutral.
+    private static func makeRippleMapImage(size: Int = 512) -> CGImage {
+        var bytes = [UInt8](repeating: 0, count: size * size * 4)
+        let half = Double(size) / 2.0
+        for y in 0..<size {
+            for x in 0..<size {
+                let nx = (Double(x) + 0.5 - half) / half
+                let ny = (Double(y) + 0.5 - half) / half
+                let r = hypot(nx, ny)
+                var dx = 0.0, dy = 0.0
+                if r > 0.001 && r < 0.98 {
+                    let ux = nx / r, uy = ny / r
+                    let x1 = (r - 0.78) / 0.095
+                    let w1 = x1 * exp(-x1 * x1) * 1.65
+                    let x2 = (r - 0.56) / 0.105
+                    let w2 = x2 * exp(-x2 * x2) * 0.95
+                    let edgeFade = max(0.0, min(1.0, (0.96 - r) / 0.08))
+                    let wave = (w1 + w2) * edgeFade
+                    dx = ux * wave
+                    dy = uy * wave
+                }
+                let idx = (y * size + x) * 4
+                bytes[idx + 0] = UInt8(max(0, min(255, Int(round(128.0 + dx * 127.0)))))
+                bytes[idx + 1] = UInt8(max(0, min(255, Int(round(128.0 + dy * 127.0)))))
+                bytes[idx + 2] = 128
+                bytes[idx + 3] = 255
+            }
+        }
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let provider = CGDataProvider(data: Data(bytes) as CFData)!
+        return CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4,
+                       space: cs, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
+    }
+
+    private static func makeRippleSheenImage(size: Int = 256) -> CGImage {
+        var bytes = [UInt8](repeating: 0, count: size * size * 4)
+        let half = Double(size) / 2.0
+        for y in 0..<size {
+            for x in 0..<size {
+                let nx = (Double(x) + 0.5 - half) / half
+                let ny = (Double(y) + 0.5 - half) / half
+                let r = hypot(nx, ny)
+                var a = 0.0
+                if r < 0.98 {
+                    let x1 = (r - 0.76) / 0.06
+                    let x2 = (r - 0.54) / 0.07
+                    let edgeFade = max(0.0, min(1.0, (0.96 - r) / 0.08))
+                    a = min(1.0, (exp(-x1 * x1) + 0.55 * exp(-x2 * x2)) * edgeFade)
+                }
+                let v = UInt8(max(0, min(255, Int(round(a * 255.0)))))
+                let idx = (y * size + x) * 4
+                bytes[idx + 0] = v; bytes[idx + 1] = v; bytes[idx + 2] = v; bytes[idx + 3] = v
+            }
+        }
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let provider = CGDataProvider(data: Data(bytes) as CFData)!
+        return CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4,
+                       space: cs, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
+    }
 }
 
-/// Renders all `GlassBody` groups on macOS 26+ using WindowServer-composited 3-layer CoreAnimation SDF glass,
-/// requiring zero Screen Recording permission.
+/// Renders all `GlassBody` groups and chromatic `GlassRipple` waves on macOS 26+ using WindowServer-composited
+/// CoreAnimation layers, requiring zero Screen Recording permission.
 @MainActor
 final class SDFGlassCanvas {
     let layer = CALayer()
+    private weak var rippleHost: CALayer?
     private let scale: CGFloat
     private var groups: [Int: SDFGlassGroup] = [:]
+    private var ripples: [SDFRippleRig] = []
 
-    init?(scale: CGFloat) {
+    var handlesRipples: Bool { CoreAnimationSPI.supportsDisplacementRipple }
+
+    /// `rippleHost` must be the panel's root `CALayer` (`view.layer`) so chromatic `CABackdropLayer`s using `plusL`
+    /// composite directly without an intermediate `CALayer` group (which darkens their bounding rect on WindowServer).
+    init?(scale: CGFloat, rippleHost: CALayer) {
         guard CoreAnimationSPI.isAvailable else { return nil }
         self.scale = scale
+        self.rippleHost = rippleHost
         layer.contentsScale = scale
     }
 
@@ -159,7 +255,24 @@ final class SDFGlassCanvas {
         defer { CATransaction.commit() }
 
         let stageBounds = CGRect(origin: .zero, size: stageSize)
-        if layer.frame != stageBounds { layer.frame = stageBounds }
+        if layer.frame != stageBounds {
+            layer.frame = stageBounds
+        }
+
+        if handlesRipples, let host = rippleHost {
+            let activeRipples = scene.ripples.filter { $0.progress > 0 && $0.progress < 1 }
+            while ripples.count < activeRipples.count {
+                guard let rig = SDFRippleRig(scale: scale) else { break }
+                rig.attach(to: host, below: layer)
+                ripples.append(rig)
+            }
+            while ripples.count > activeRipples.count {
+                ripples.removeLast().detach()
+            }
+            for (i, ripple) in activeRipples.enumerated() {
+                ripples[i].update(ripple: ripple, light: scene.light, stageBounds: stageBounds)
+            }
+        }
 
         let style: SDFGlassStyle = scene.light ? .lightCrystal : .dark
 
@@ -196,7 +309,86 @@ final class SDFGlassCanvas {
         CATransaction.setDisableActions(true)
         for rig in groups.values { rig.root.removeFromSuperlayer() }
         groups.removeAll()
+        for rig in ripples { rig.detach() }
+        ripples.removeAll()
         CATransaction.commit()
+    }
+}
+
+/// Three-pass chromatic displacement ripple (Red/Green/Blue `CABackdropLayer`s sharing a `groupName` with
+/// `CAFilter("displacementMap")` + `CAFilter("colorMatrix")` and `plusL` compositing), requiring zero Screen Recording.
+@MainActor
+private final class SDFRippleRig {
+    private static let channelMultipliers: [Double] = [1.30, 1.00, 0.70]
+
+    private let passes: [CALayer]
+    private let sheen = CALayer()
+
+    init?(scale: CGFloat) {
+        let groupID = "olaRipple-\(UUID().uuidString)"
+        let mapImg = CoreAnimationSPI.rippleMapImage
+        var built: [CALayer] = []
+
+        for channel in 0..<3 {
+            guard let bd = CoreAnimationSPI.makeLayer("CABackdropLayer"),
+                  let dm = CoreAnimationSPI.makeFilter("displacementMap"),
+                  let cm = CoreAnimationSPI.makeFilter("colorMatrix") else {
+                return nil
+            }
+            bd.contentsScale = scale
+            bd.setValue(1.0, forKey: "scale")
+            bd.setValue(groupID, forKey: "groupName")
+            if channel > 0 {
+                bd.compositingFilter = "plusL" as NSString
+            }
+
+            dm.setValue("displacementMap", forKey: "name")
+            dm.setValue(mapImg, forKey: "inputMaskImage")
+            dm.setValue(NSValue(point: NSPoint(x: 0.501961, y: 0.501961)), forKey: "inputOffset")
+            dm.setValue(0.0, forKey: "inputAmount")
+            cm.setValue(CoreAnimationSPI.makeChannelColorMatrix(channel: channel), forKey: "inputColorMatrix")
+            bd.filters = [dm, cm]
+            built.append(bd)
+        }
+
+        sheen.contentsScale = scale
+        sheen.contents = CoreAnimationSPI.rippleSheenImage
+        sheen.compositingFilter = "plusL" as NSString
+        sheen.opacity = 0
+
+        self.passes = built
+    }
+
+    func attach(to host: CALayer, below sibling: CALayer) {
+        for bd in passes { host.insertSublayer(bd, below: sibling) }
+        host.insertSublayer(sheen, below: sibling)
+    }
+
+    func detach() {
+        for bd in passes { bd.removeFromSuperlayer() }
+        sheen.removeFromSuperlayer()
+    }
+
+    func update(ripple: GlassRipple, light: Bool, stageBounds: CGRect) {
+        let t = min(max(ripple.progress, 0), 1)
+        let ease = 1.0 - pow(1.0 - t, 2.2)
+        let reach = 135.0 * ease
+        let w = ripple.size.width + reach * 2
+        let h = ripple.size.height + reach * 2
+        let cx = ripple.center.x
+        let cy = stageBounds.height - ripple.center.y
+        let frame = CGRect(x: cx - w / 2, y: cy - h / 2, width: w, height: h)
+
+        let attack = min(1.0, t / 0.08)
+        let env = pow(1.0 - t, 1.55) * attack
+        let amount = 26.0 * env
+
+        for (i, bd) in passes.enumerated() {
+            bd.frame = frame
+            bd.setValue(amount * Self.channelMultipliers[i], forKeyPath: "filters.displacementMap.inputAmount")
+        }
+        sheen.frame = frame
+        sheen.opacity = Float(env * (light ? 0.10 : 0.16))
     }
 }
 
@@ -225,6 +417,7 @@ private final class SDFGlassGroup {
 
     private var appliedStyle: SDFGlassStyle?
     private var appliedDiameter: CGFloat = -1
+    private var appliedGradientOffset: Double = -1
     private var appliedBounds: CGRect = .zero
 
     init?(scale: CGFloat) {
@@ -379,16 +572,28 @@ private final class SDFGlassGroup {
             }
         }
 
+        let primary = bodies[0].size
+        let gradientOffset = primary.height > 0 ? min(Double(primary.width / primary.height), 1.0) * 0.5 : 0.5
+
         let styleChanged = appliedStyle != style
         let diameterChanged = abs(appliedDiameter - diameter) > 0.25
+        let gradientChanged = abs(appliedGradientOffset - gradientOffset) > 0.005
 
         if styleChanged {
-            applyStyle(style, diameter: diameter)
+            applyStyle(style, diameter: diameter, gradientOffset: gradientOffset)
             appliedStyle = style
             appliedDiameter = diameter
-        } else if diameterChanged {
-            applyDiameter(diameter, style: style)
-            appliedDiameter = diameter
+            appliedGradientOffset = gradientOffset
+        } else {
+            if diameterChanged {
+                applyDiameter(diameter, style: style)
+                appliedDiameter = diameter
+            }
+            if gradientChanged {
+                contourEffect.setValue(gradientOffset, forKey: "gradientOffset")
+                contourLayer.setValue(contourEffect, forKey: "effect")
+                appliedGradientOffset = gradientOffset
+            }
         }
     }
 
@@ -406,7 +611,7 @@ private final class SDFGlassGroup {
         ]
     }
 
-    private func applyStyle(_ style: SDFGlassStyle, diameter: CGFloat) {
+    private func applyStyle(_ style: SDFGlassStyle, diameter: CGFloat, gradientOffset: Double) {
         let d = Double(max(diameter, 4))
         let f = glassFilter
         CoreAnimationSPI.setGlassKey("inputBlurRadius", style.blurRadius, on: f)
@@ -424,6 +629,7 @@ private final class SDFGlassGroup {
         let c = style.contourColor
         contourEffect.setValue(CGColor(srgbRed: c.x, green: c.y, blue: c.z, alpha: style.contourStartAlpha), forKey: "startColor")
         contourEffect.setValue(CGColor(srgbRed: c.x, green: c.y, blue: c.z, alpha: style.contourEndAlpha), forKey: "endColor")
+        contourEffect.setValue(gradientOffset, forKey: "gradientOffset")
         contourLayer.setValue(contourEffect, forKey: "effect")
 
         highlightEffect.setValue(style.highlightAmount, forKey: "keyAmount")
