@@ -347,7 +347,7 @@ private struct ReminderEditor: View {
             }
             Picker("Sound", selection: $reminder.sound) {
                 Text("None").tag(String?.none)
-                ForEach(SoundsPane.sounds, id: \.self) { Text($0).tag(Optional($0)) }
+                SoundChoices { Optional($0) }
             }
             .onChange(of: reminder.sound) { _, name in if let name { Scheduler.shared.playSound(name) } }
             Toggle("Stay until I press Done", isOn: $reminder.sticky).tint(.brandPink)
@@ -368,6 +368,7 @@ private struct AlertsPane: View {
     @AppStorage(Key.alertPosition) private var position = 1
     @AppStorage(Key.headsUpLead) private var lead = 60
     @AppStorage(Key.headsUpVisible) private var visible = 8
+    @AppStorage(Key.headsUpSound) private var chime = ""
     @AppStorage(Key.floatingCountdown) private var floating = true
 
     var body: some View {
@@ -387,6 +388,11 @@ private struct AlertsPane: View {
                 Picker("Keep it visible for", selection: $visible) {
                     ForEach([5, 8, 15, 30], id: \.self) { Text("\($0) seconds").tag($0) }
                 }
+                Picker("Play a sound", selection: $chime) {
+                    Text("None").tag("")
+                    SoundChoices { $0 }
+                }
+                .onChange(of: chime) { if !chime.isEmpty { Scheduler.shared.playSound(chime) } }
             }
             Toggle("Show a countdown next to the cursor for the last 5 seconds", isOn: $floating).tint(.brandPink)
         }
@@ -423,14 +429,12 @@ private struct SoundsPane: View {
     @AppStorage(Key.soundName) private var name = "Glass"
     @AppStorage(Key.volume) private var volume = 0.7
 
-    static let sounds = ["Glass", "Tink", "Purr", "Hero", "Ping", "Pop", "Submarine", "Blow", "Bottle", "Frog", "Funk", "Morse", "Sosumi"]
-
     var body: some View {
         Section {
             Toggle("Play a sound when the break begins", isOn: $start).tint(.brandPink)
             Toggle("Play a sound when the break ends", isOn: $end).tint(.brandPink)
             Picker("Sound", selection: $name) {
-                ForEach(Self.sounds, id: \.self) { Text($0).tag($0) }
+                SoundChoices { $0 }
             }
             .onChange(of: name) { Scheduler.shared.playSound() }
             LabeledContent("Volume") {
@@ -442,6 +446,18 @@ private struct SoundsPane: View {
                 }
                 .frame(width: 220)
             }
+        }
+    }
+}
+
+/// Menu rows for every sound in `Sounds.groups`, a divider between groups.
+private struct SoundChoices<Tag: Hashable>: View {
+    let tag: (String) -> Tag
+
+    var body: some View {
+        ForEach(Sounds.groups.indices, id: \.self) { i in
+            if i > 0 { Divider() }
+            ForEach(Sounds.groups[i], id: \.self) { Text($0).tag(tag($0)) }
         }
     }
 }

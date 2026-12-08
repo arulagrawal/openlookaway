@@ -1,0 +1,12 @@
+OpenLookAway chimes — sound credits
+
+Each chime is a real recording from Freesound, released under CC0 (public domain) and verified on its page.
+Trimmed, faded and loudness-matched by scripts/chimes.swift.
+
+  Singing Bowl: 1 gong Tibetan bowl by pazdalma — https://freesound.org/people/pazdalma/sounds/718293/
+  Wind Chimes: Wind Chime (G-003) by GnoteSoundz — https://freesound.org/people/GnoteSoundz/sounds/169855/
+  Songbird: Bird Sound #1 by danlucaz — https://freesound.org/people/danlucaz/sounds/517736/
+  Kalimba: Kalimba (C-note) by foochie_foochie — https://freesound.org/people/foochie_foochie/sounds/331047/
+  Music Box: Hand Crank Music Box [G5 Note] by moodyfingers — https://freesound.org/people/moodyfingers/sounds/732943/
+  Droplet: Single Water Drop by paespedro — https://freesound.org/people/paespedro/sounds/174718/
+  Two-Tone: Computer Chimes - Notification by marlonnnnnn — https://freesound.org/people/marlonnnnnn/sounds/351879/
