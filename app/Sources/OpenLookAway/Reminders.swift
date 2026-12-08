@@ -358,7 +358,7 @@ extension Stage {
 
     func nudge(_ kind: HUD.Nudge) -> Bool {
         makeRoom(except: nil)
-        guard let actor = NudgeActor(kind, home: home) else { return false }
+        guard let actor = NudgeActor(kind, home: kind.spot.home(stage: screenFrame.size, usable: usable)) else { return false }
         add(actor)
         return true
     }
@@ -368,5 +368,25 @@ extension Stage {
             (a as? ReminderActor)?.makeRoom()
             (a as? NudgeActor)?.leave()
         }
+    }
+}
+
+/// One of nine places a nudge can rest, row by row from the top left.
+enum NudgeSpot: Int, CaseIterable {
+    case topLeading, top, topTrailing, leading, center, trailing, bottomLeading, bottom, bottomTrailing
+
+    /// How far a nudge's arrival paints around its resting centre, in points: the orb's top, the ripple's visible reach
+    /// to each side, and posture's stretched arrival (189pt) with its shadow below.
+    private static let reach = (top: 48.0, side: 120.0, bottom: 210.0)
+    /// Space between a resting orb and the menu bar, Dock or screen edge.
+    private static let gap = 52.0
+
+    /// The resting centre on a stage of `size`, where `usable` is the part clear of the menu bar and Dock, both in stage
+    /// points. The centre is the long-standing reminder spot, and every spot keeps the whole arrival on screen.
+    func home(stage size: CGSize, usable: CGRect) -> CGPoint {
+        let r = Self.reach, g = Self.gap
+        let xs = [max(usable.minX + g, r.side), size.width / 2, min(usable.maxX - g, size.width - r.side)]
+        let ys = [max(usable.minY + g, r.top), size.height * 0.32, min(usable.maxY - g, size.height - r.bottom)]
+        return CGPoint(x: xs[rawValue % 3], y: ys[rawValue / 3])
     }
 }

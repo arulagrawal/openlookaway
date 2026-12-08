@@ -4,7 +4,13 @@ import SwiftUI
 /// Shows the heads-up pill and the cursor countdown. Nudges and reminders play on the `Stage` too.
 @MainActor
 enum HUD {
-    enum Nudge { case posture, blink }
+    enum Nudge {
+        case posture, blink
+
+        /// Where this nudge appears, as chosen in Settings.
+        var spot: NudgeSpot { NudgeSpot(rawValue: UserDefaults.standard.integer(forKey: spotKey)) ?? .center }
+        var spotKey: String { self == .posture ? Key.postureSpot : Key.blinkSpot }
+    }
 
     /// Weak, because the stage owns it until it has left, so this clears itself.
     private static weak var card: HeadsUpActor?
