@@ -133,8 +133,8 @@ struct GlassInk: ViewModifier {
     func body(content: Content) -> some View {
         if light {
             content
-                .foregroundStyle(Color(red: 0.16, green: 0.16, blue: 0.19).opacity(0.88))
-                .shadow(color: .white.opacity(0.7), radius: size * 0.18)
+                .foregroundStyle(Color(red: 0.12, green: 0.13, blue: 0.16).opacity(0.92))
+                .shadow(color: .white.opacity(0.75), radius: size * 0.22)
         } else {
             content
                 .foregroundStyle(.white)

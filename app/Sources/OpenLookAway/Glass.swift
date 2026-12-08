@@ -135,7 +135,8 @@ final class GlassRenderer {
     }
 
     /// `backdrop` is the captured screen and the stage rect it covers, in points.
-    func draw(_ scene: GlassScene, in layer: CAMetalLayer, backdrop: (texture: MTLTexture, rect: CGRect)?, scale: CGFloat) {
+    /// Pass `drawBodies: false` when `SDFGlassCanvas` renders the glass bodies beneath this Metal layer.
+    func draw(_ scene: GlassScene, in layer: CAMetalLayer, backdrop: (texture: MTLTexture, rect: CGRect)?, scale: CGFloat, drawBodies: Bool = true) {
         guard let drawable = layer.nextDrawable(), let cb = queue.makeCommandBuffer() else { return }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = drawable.texture
@@ -161,36 +162,41 @@ final class GlassRenderer {
                  SIMD4(Float(min(r.size.width, r.size.height) / 2) * s, Float(r.progress), 0, 0)]
             }
             var u = SIMD4(Float(size.width), Float(size.height), s, backdrop == nil ? 0 : 1)
-            var counts = SIMD4(Float(scene.bodies.count), Float(scene.ripples.count), 12, scene.light ? 1 : 0)
+            var glassCounts = SIMD4(Float(drawBodies ? scene.bodies.count : 0), Float(scene.ripples.count), 12, scene.light ? 1 : 0)
+            var labelCounts = SIMD4(Float(scene.bodies.count), Float(scene.ripples.count), 12, scene.light ? 1 : 0)
             let br = backdrop?.rect ?? CGRect(x: 0, y: 0, width: 1, height: 1)
             var backRect = SIMD4(Float(br.minX) * s, Float(br.minY) * s, Float(br.width) * s, Float(br.height) * s)
             if bodies.isEmpty { bodies = [.zero, .zero] }
             if ripples.isEmpty { ripples = [.zero, .zero] }
 
-            enc.setRenderPipelineState(glass)
-            enc.setFragmentBytes(&u, length: 16, index: 0)
-            enc.setFragmentBytes(bodies, length: bodies.count * 16, index: 1)
-            enc.setFragmentBytes(ripples, length: ripples.count * 16, index: 2)
-            enc.setFragmentBytes(&counts, length: 16, index: 3)
-            enc.setFragmentBytes(&backRect, length: 16, index: 4)
-            enc.setFragmentTexture(backdrop?.texture, index: 0)
-            enc.setFragmentSamplerState(sampler, index: 0)
-            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            if drawBodies || !scene.ripples.isEmpty {
+                enc.setRenderPipelineState(glass)
+                enc.setFragmentBytes(&u, length: 16, index: 0)
+                enc.setFragmentBytes(bodies, length: bodies.count * 16, index: 1)
+                enc.setFragmentBytes(ripples, length: ripples.count * 16, index: 2)
+                enc.setFragmentBytes(&glassCounts, length: 16, index: 3)
+                enc.setFragmentBytes(&backRect, length: 16, index: 4)
+                enc.setFragmentTexture(backdrop?.texture, index: 0)
+                enc.setFragmentSamplerState(sampler, index: 0)
+                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            }
 
-            enc.setRenderPipelineState(label)
-            enc.setVertexBytes(&u, length: 16, index: 1)
-            enc.setFragmentBytes(&u, length: 16, index: 1)
-            enc.setFragmentBytes(bodies, length: bodies.count * 16, index: 3)
-            enc.setFragmentBytes(&counts, length: 16, index: 4)
-            enc.setFragmentSamplerState(sampler, index: 0)
-            for l in scene.labels where l.opacity > 0.001 {
-                var rect = SIMD4(Float(l.center.x - l.size.width / 2) * s, Float(l.center.y - l.size.height / 2) * s,
-                                 Float(l.size.width) * s, Float(l.size.height) * s)
-                var m = SIMD4(Float(min(l.opacity, 1)), Float(max(l.blur, 0)), 0, 0)
-                enc.setVertexBytes(&rect, length: 16, index: 0)
-                enc.setFragmentBytes(&m, length: 16, index: 2)
-                enc.setFragmentTexture(l.texture, index: 0)
-                enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            if !scene.labels.isEmpty {
+                enc.setRenderPipelineState(label)
+                enc.setVertexBytes(&u, length: 16, index: 1)
+                enc.setFragmentBytes(&u, length: 16, index: 1)
+                enc.setFragmentBytes(bodies, length: bodies.count * 16, index: 3)
+                enc.setFragmentBytes(&labelCounts, length: 16, index: 4)
+                enc.setFragmentSamplerState(sampler, index: 0)
+                for l in scene.labels where l.opacity > 0.001 {
+                    var rect = SIMD4(Float(l.center.x - l.size.width / 2) * s, Float(l.center.y - l.size.height / 2) * s,
+                                     Float(l.size.width) * s, Float(l.size.height) * s)
+                    var m = SIMD4(Float(min(l.opacity, 1)), Float(max(l.blur, 0)), 0, 0)
+                    enc.setVertexBytes(&rect, length: 16, index: 0)
+                    enc.setFragmentBytes(&m, length: 16, index: 2)
+                    enc.setFragmentTexture(l.texture, index: 0)
+                    enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+                }
             }
         }
         enc.endEncoding()
