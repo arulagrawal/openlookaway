@@ -11,14 +11,13 @@ It appears on its own before a break. Settings, Alerts / Nudges sets position (T
 
 ## Driving it with verify.sh
 ```
-P=.claude/skills/verify/scripts/parity/bin        # move and click build on first record.sh run
-$P/move 300 500 300 700 0.1                       # park the pointer away from the pill first
-defaults write com.yoelgal.openlookaway.test headsUpVisible -int 5
+$S move 300 500 300 700 0.1                       # park the pointer away from the pill first
+$S guest 'defaults write com.yoelgal.openlookaway.test headsUpVisible -int 5'
 $S launch dark "Alerts / Nudges" -showHeadsUp YES; $S shot headsup top     # pill only
-$P/move 300 700 864 88 0.4; sleep 0.8; $S shot headsup-hover top            # +1 +5 +15 beside it
-$P/move 864 88 300 700 0.3; sleep 2.5; $S shot headsup-left top             # gone (after 5 s visible time)
+$S move 300 700 864 88 0.4; sleep 0.8; $S shot headsup-hover top            # +1 +5 +15 beside it
+$S move 864 88 300 700 0.3; sleep 2.5; $S shot headsup-left top             # gone (after 5 s visible time)
 ```
-`move x0 y0 x1 y1 seconds` glides the pointer in top-left screen points; `864 88` assumes a 1728-point-wide screen with menu bar height 34 (pill sits at x = screen centre, y = menu bar height + 54 with the default centre position). A single jump does not count as hover; glide onto it. For the other edges, `defaults write com.yoelgal.openlookaway.test alertPosition -int 0` (left) or `2` (right) before launch, and use `full` or an edge crop (e.g. `0,0,520,160` for left) instead of `top` (which only captures the centre 900 points; left also avoids notch overlays).
+`move x0 y0 x1 y1 seconds` glides the pointer in top-left screen points; `864 88` is the pill centre in the VM (1728-point-wide screen, default centre position). Run the whole block as one command line: the pill leaves 5 s after `launch`. A single jump does not count as hover; glide onto it. For the other edges, `$S guest 'defaults write com.yoelgal.openlookaway.test alertPosition -int 0'` (left) or `2` (right) before launch, and use `full` or an edge crop (e.g. `0,0,520,160` for left) instead of `top` (which only captures the centre 900 points; left also avoids notch overlays).
 Countdown: `$S launch dark "Sounds" -showFollower YES` then `$S shot follower full`. Expect the pill just below and right of the pointer.
 
 ## Gotchas

@@ -18,17 +18,17 @@ $S build
 $S seed '[{"id":"11111111-1111-1111-1111-111111111111","title":"Drink some water","symbol":"drop.fill","size":"medium","minutes":30,"sound":"Glass","sticky":true},{"id":"22222222-2222-2222-2222-222222222222","title":"Stretch your legs","symbol":"figure.walk","size":"small","minutes":45,"sticky":false}]'
 $S launch dark "Wellness Reminders" -showReminders YES
 $S shot sticky-center center     # immediately after launch (~3 s in): sticky pill and check button
-sleep 2
-$S shot collapsed-top top        # ~5 s in: collapsed orb under the menu bar
-$S shot nonsticky-center center  # ~5 s in: second non-sticky pill at centre
+sleep 4
+$S shot collapsed-top top        # ~7 s in: collapsed orb under the menu bar
+$S shot nonsticky-center center  # ~7 s in: second non-sticky pill at centre
 ```
 Scheduler path: seed with `"minutes":1`, launch without `-showReminders`, screenshot at 60 to 65 seconds.
 Editor: `launch light "Wellness Reminders"` and screenshot `full`; the seeded rows are listed under Custom Reminders.
 
-To see the ripple bend the screen, launch with `VERIFY_DIRECT=1` so the copy inherits the terminal's Screen Recording grant. Motion needs video, not stills: `.claude/skills/verify/scripts/parity/record.sh` records the screen over a fixed wallpaper (and `.claude/skills/verify/scripts/parity/bin/click`, `.claude/skills/verify/scripts/parity/bin/move` post real pointer events). The LookAway 2.5 post's videos were the reference for every timing.
+To see the ripple bend the screen, launch with `VERIFY_DIRECT=1` so the copy inherits the VM's ssh Screen Recording grant. Motion needs video, not stills: `$S guest '.claude/skills/verify/scripts/parity/record.sh <name> <seconds> site/assets/wall-blue.jpg -showReminders YES'` records the VM screen over a fixed wallpaper to the evidence folder. The LookAway 2.5 post's videos were the reference for every timing.
 
 ## Gotchas
 - A `launch` without `VERIFY_DIRECT=1` has no Screen Recording grant, so the ripple is a faint crest (dark) or faint shade (light) and Settings, General offers "Allow…".
-- Check button and orb take real clicks even with the terminal in front: `.claude/skills/verify/scripts/parity/bin/click X Y` (top-left screen points). The orb sits at screen centre, menu bar height + about 26; find the check with a `full` shot (full-shot pixels / 2 = points).
+- Check button and orb take real clicks: `$S click X Y` (top-left screen points). The orb sits at `864 50` in the VM; the check of a centred medium pill is about `991 356`; find the check with a `full` shot (full-shot pixels / 2 = points).
 - `-showReminders` calls each reminder once and does not retry, so a second sticky reminder is dropped while the first is up as a pill or an orb.
 - Both reminders due on the same tick fire one per tick, so the second collapses the first a second later.

@@ -8,7 +8,7 @@ set -e
 here=${0:A:h}; name=$1; secs=$2; wall=$3; shift 3
 S=$here/../verify.sh
 out=/tmp/openlookaway-verify/evidence; mkdir -p $out $here/bin
-for t in backdrop click move; do [ $here/bin/$t -nt $here/$t.swift ] || swiftc -O $here/$t.swift -o $here/bin/$t; done
+for t in backdrop; do [ $here/bin/$t -nt $here/$t.swift ] || swiftc -O $here/$t.swift -o $here/bin/$t; done
 $here/bin/backdrop $wall $((secs + 8)) ${=BACKDROP_RECT:-} &
 sleep 0.3
 D=1; [ -n "${NODIRECT:-}" ] && D=

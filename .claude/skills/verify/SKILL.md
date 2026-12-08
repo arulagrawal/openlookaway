@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Drive and screenshot the OpenLookAway macOS menu bar app (Settings window, menu panel, heads-up pill, break screen, custom reminders, wellness nudges) in an isolated copy, in light and dark. Use to prove a UI or scheduler change works in the real app, not just that it compiles.
+description: Drive and screenshot the OpenLookAway macOS menu bar app (Settings window, menu panel, heads-up pill, break screen, custom reminders, wellness nudges) in an isolated copy inside a Tart macOS VM, in light and dark. Use to prove a UI or scheduler change works in the real app, not just that it compiles.
 ---
 
 # Verify OpenLookAway
@@ -8,6 +8,21 @@ description: Drive and screenshot the OpenLookAway macOS menu bar app (Settings 
 OpenLookAway is a menu bar app (SwiftUI, `LSUIElement`, no Dock icon, no main window). The Settings window and the floating panels are the UI. Prove a change by running the real app, looking at screenshots, and reading what the scheduler does. There are no unit tests, so `swift build` only proves it compiles.
 
 All commands go through one helper: `.claude/skills/verify/scripts/verify.sh`. Run it from anywhere in the repo.
+
+## VM
+
+The app runs in a Tart macOS VM, never on the host desktop, so a verification run does not take over the user's screen, pointer or keyboard. `build` runs on the host. `launch`, `seed`, `doctor`, `cleanup` and `guest` run inside the VM over ssh. `shot`, `click`, `move`, `key` and `type` go through the VM's VNC server from the host. Any command boots the VM when it is not running.
+
+```
+$S vm up      # boot; the first run downloads the image (about 28 GB) and sets the VM up, later boots take about 20 s
+$S vm down    # stop the VM; it keeps its state on disk
+```
+
+- The VM is `ola-verify`, cloned from `ghcr.io/cirruslabs/macos-golden-gate-vanilla:27.2` (macOS 27.2). Its screen is 1728 x 1117 points, a 16-inch MacBook Pro, at 2x. It has no notch, so its menu bar is shorter.
+- The repo is shared read-only at `/Volumes/My Shared Files/repo`, and `/tmp/openlookaway-verify/evidence` is shared read-write, so evidence lands on the host.
+- First setup grants Screen Recording to `sshd-keygen-wrapper` by driving System Settings over VNC, so `screencapture` and `VERIFY_DIRECT=1` launches over ssh can capture. If it prints "Screen Recording grant failed", run `$S shot setup full`, read it, and finish the grant with `click`, `type` and `key`.
+- A running VM uses 4 CPUs and 8 GB of memory. Run `$S vm down` when you finish.
+- Requires Tart: `brew install openai/tools/tart`.
 
 ## Launch
 
@@ -30,7 +45,7 @@ Why a copy: the real app shares the bundle ID `com.yoelgal.openlookaway`, so a p
 
 ## Drive
 
-Drive with launch flags and the scheduler, not with clicks. Synthetic clicks go to whatever window is on top, which is usually the user's terminal, and a click on an inactive window may only activate it. The flags (handled in `App.swift`):
+Drive with launch flags and the scheduler first. They are deterministic. The flags (handled in `App.swift`):
 
 | Flag | Shows |
 | --- | --- |
@@ -42,13 +57,23 @@ Drive with launch flags and the scheduler, not with clicks. Synthetic clicks go 
 | `-openPanel YES` | the menu panel, from a stand-in anchor at the top right |
 | `-showOnboarding YES` | the first-launch window with the Screen Recording step, on top of Settings. Get Started or Not Now closes it and shows the welcome pill |
 
-To prove the real scheduler path, seed a reminder with `"minutes":1`, launch, and screenshot at about 60 seconds. Blink and posture nudges work the same way: `defaults write com.yoelgal.openlookaway.test blinkMinutes -int 1`.
+To prove the real scheduler path, seed a reminder with `"minutes":1`, launch, and screenshot at about 60 seconds. Blink and posture nudges work the same way: `$S guest 'defaults write com.yoelgal.openlookaway.test blinkMinutes -int 1'`.
 
-Reminders, nudges and the heads-up live on one click-through stage panel, so they need real pointer events. `.claude/skills/verify/scripts/parity/bin/click X Y` clicks and `.claude/skills/verify/scripts/parity/bin/move x0 y0 x1 y1 seconds` glides the pointer (hover needs a glide, not a jump), both in top-left screen points. They build on the first `.claude/skills/verify/scripts/parity/record.sh` run, or `swiftc -O .claude/skills/verify/scripts/parity/<tool>.swift -o .claude/skills/verify/scripts/parity/bin/<tool>`. A `full` shot is retina pixels, so halve its coordinates. For Settings controls, find the position with System Events (`osascript ... get position of UI element`) and screenshot first to confirm your window is on top.
+Pointer and keyboard input goes to the VM as real input events, so it is safe to use:
+
+```
+$S click X Y                      # top-left screen points
+$S move x0 y0 x1 y1 seconds       # glide the pointer; hover needs a glide, not a jump
+$S key escape                     # escape, return, space, tab, delete, left, up, right, down, one character, or a combo such as cmd+a
+$S type 'some text'
+$S guest '<shell command>'        # runs in the VM from the repo root, e.g. defaults write, lsof, record.sh
+```
+
+Reminders, nudges and the heads-up live on one click-through stage panel, so they need these real pointer events. A `full` shot is retina pixels, so halve its coordinates to get points. A click on an inactive window may only activate it, so click again if nothing changed. In the macOS password prompt, `delete` did nothing; cancel the prompt and type the password into a fresh one.
 
 ## Evidence
 
-`$S shot <name> [center|top|full|X,Y,W,H]` writes `/tmp/openlookaway-verify/evidence/<name>.png` and prints the path. Read the PNG to look at it. `center` is where reminders appear, `top` is the strip where a collapsed orb sits. Take both light and dark for any UI change.
+`$S shot <name> [center|top|full|X,Y,W,H]` captures the VM screen to `/tmp/openlookaway-verify/evidence/<name>.png` on the host and prints the path. `X,Y,W,H` is in points. Read the PNG to look at it. `center` is where reminders appear, `top` is the strip where a collapsed orb sits. Take both light and dark for any UI change.
 
 Proof standards: show the surface appearing from the real trigger (a launch flag or the scheduler), not by calling views directly. Capture the state change too (a sticky reminder collapsing, a Done press removing it), not just a static frame. Confirm what existed before your change still works: open the menu panel, the break screen and the Settings panes you did not touch.
 
@@ -62,6 +87,9 @@ The `--snapshots <dir>` mode of the binary renders every pane offscreen to PNG. 
 
 - Reminders, nudges and the heads-up are drawn with Metal (`Glass.swift`), not Liquid Glass. With Screen Recording allowed, the glass bevel refracts the screen inward with spectral dispersion and the arrival ripple bends a capture of the screen. Without `VERIFY_DIRECT=1` the copy has no grant, so the glass falls back to solid dark or light glass and the ripple is a faint lit crest in dark mode or a faint dark shade in light mode. Judge the look from a real screenshot, not from the code.
 - Nudges last about 3 s, so shoot in the same command line as `launch`.
-- The screenshot covers whatever is behind the panel, including the user's terminal and their own running app's heads-up card. That is expected. Do not close their windows.
-- Screen Recording permission is needed for `screencapture`; if the PNG is only a wallpaper, grant it to the terminal.
+- The VM starts slower than the host. Timed shots, such as the collapsed orb after `-showReminders`, land about 2 s later than they would on the host, and later again on the first launch after a boot. When a timed shot misses, shoot a series a second apart instead of guessing a longer sleep.
+- `-settingsPane` pins the pane through the argument domain, so clicking another sidebar item moves the highlight but keeps the pane. Launch with the pane you want.
+- `record.sh` runs in the VM: `$S guest '.claude/skills/verify/scripts/parity/record.sh <name> <seconds> site/assets/wall-blue.jpg [flags]'`. The `.mov` lands in the evidence folder. `$S build` compiles its `backdrop` tool, because the VM has no Swift compiler.
+- The app treats 5 minutes without input as Away and shows "Paused". Nothing touches the VM between drives, so `launch` taps Shift first to reset its idle time. A long `sleep` in a scheduler drive can still cross 5 minutes.
+- Do not use `osascript` to talk to other apps in the VM. The Automation prompt has no one to answer it, so the call hangs.
 - Features and how to prove each: `features/README.md`.
