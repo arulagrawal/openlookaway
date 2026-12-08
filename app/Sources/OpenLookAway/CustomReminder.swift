@@ -19,6 +19,7 @@ struct CustomReminder: Codable, Identifiable, Equatable {
     var sound: String? = "Glass"
     /// Stays on screen until dismissed, and shrinks to an orb when another reminder appears.
     var sticky = false
+    var spot = ScreenSpot.center
 
     static let limit = 5
     static let intervals = [5, 10, 15, 20, 30, 45, 60, 90, 120]
@@ -32,5 +33,22 @@ struct CustomReminder: Codable, Identifiable, Equatable {
 
     static func encode(_ list: [CustomReminder]) -> String {
         (try? JSONEncoder().encode(list)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+    }
+}
+
+extension CustomReminder {
+    /// A field saved lists don't have yet takes its default, so adding one never empties the list. A missing sound
+    /// means silence, because the encoder leaves nil out.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = CustomReminder()
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? d.id
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? d.title
+        symbol = try c.decodeIfPresent(String.self, forKey: .symbol) ?? d.symbol
+        size = try c.decodeIfPresent(Size.self, forKey: .size) ?? d.size
+        minutes = try c.decodeIfPresent(Int.self, forKey: .minutes) ?? d.minutes
+        sound = try c.decodeIfPresent(String.self, forKey: .sound)
+        sticky = try c.decodeIfPresent(Bool.self, forKey: .sticky) ?? d.sticky
+        spot = try c.decodeIfPresent(ScreenSpot.self, forKey: .spot) ?? d.spot
     }
 }
