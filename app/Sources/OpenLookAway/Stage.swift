@@ -76,14 +76,16 @@ struct Timeline {
     }
 }
 
-/// One full-screen, click-through panel that hosts every reminder and nudge. Glass is drawn with Metal so pills and
-/// ripples can refract a capture of the screen behind them, the way Liquid Glass can't in a panel that never becomes key.
+/// One full-screen, click-through panel that hosts every reminder and nudge. On macOS 26+, glass bodies render through
+/// WindowServer's three-layer CoreAnimation SDF stack (`SDFGlassCanvas`) with zero Screen Recording permission, while
+/// Metal draws SDF-clipped labels and ripples above it (and falls back to full Metal glass on macOS 14-15).
 @MainActor
 final class Stage: NSObject {
     static let shared = Stage()
 
-    private var panel: NSPanel?
+    private var panel: AlwaysActivePanel?
     private let layer = CAMetalLayer()
+    private var sdfCanvas: SDFGlassCanvas?
     private var link: CADisplayLink?
     private var monitors: [Any] = []
     private var lastTime: CFTimeInterval?
@@ -118,7 +120,7 @@ final class Stage: NSObject {
 
     private func open(_ renderer: GlassRenderer) {
         let screen = NSScreen.main ?? NSScreen.screens[0]
-        let p = NSPanel(contentRect: screen.frame, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+        let p = AlwaysActivePanel(contentRect: screen.frame, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         p.level = .statusBar
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         p.isOpaque = false
@@ -127,13 +129,27 @@ final class Stage: NSObject {
         p.isReleasedWhenClosed = false
         p.ignoresMouseEvents = true
         p.acceptsMouseMovedEvents = true
+        p.appearance = NSAppearance(named: Self.light ? .aqua : .darkAqua)
         let view = StageView(stage: self)
+        let stageBounds = CGRect(origin: .zero, size: screen.frame.size)
+        let rootLayer = CALayer()
+        rootLayer.frame = stageBounds
+        rootLayer.contentsScale = screen.backingScaleFactor
         view.wantsLayer = true
-        view.layer = layer
+        view.layer = rootLayer
+
+        if let sdf = SDFGlassCanvas(scale: screen.backingScaleFactor) {
+            sdf.layer.frame = stageBounds
+            rootLayer.addSublayer(sdf.layer)
+            sdfCanvas = sdf
+        }
+
         renderer.configure(layer)
+        layer.frame = stageBounds
         layer.contentsScale = screen.backingScaleFactor
         layer.drawableSize = CGSize(width: screen.frame.width * screen.backingScaleFactor,
                                     height: screen.frame.height * screen.backingScaleFactor)
+        rootLayer.addSublayer(layer)
         p.contentView = view
         p.setFrame(screen.frame, display: false)
         p.orderFrontRegardless()
@@ -144,9 +160,11 @@ final class Stage: NSObject {
         let track: (NSEvent) -> Void = { [weak self] _ in self?.updateHitTesting() }
         monitors = [NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: track) as Any,
                     NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { track($0); return $0 } as Any]
-        // Keep the captured backdrop fresh while an idle pill or orb sits on screen.
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshIdle() }
+        // Keep the captured backdrop fresh while an idle pill or orb sits on screen (only needed for Metal fallback).
+        if sdfCanvas == nil {
+            refreshTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshIdle() }
+            }
         }
     }
 
@@ -157,6 +175,9 @@ final class Stage: NSObject {
         refreshTimer = nil
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
+        sdfCanvas?.reset()
+        sdfCanvas = nil
+        layer.removeFromSuperlayer()
         panel?.orderOut(nil)
         panel = nil
         backdrop = nil
@@ -185,7 +206,12 @@ final class Stage: NSObject {
         var scene = GlassScene()
         scene.light = Self.light
         for a in actors { a.paint(into: &scene) }
-        renderer.draw(scene, in: layer, backdrop: backdrop, scale: scale)
+        let desiredAppearance: NSAppearance.Name = scene.light ? .aqua : .darkAqua
+        if panel?.appearance?.name != desiredAppearance {
+            panel?.appearance = NSAppearance(named: desiredAppearance)
+        }
+        sdfCanvas?.update(scene: scene, stageSize: screenFrame.size)
+        renderer.draw(scene, in: layer, backdrop: backdrop, scale: scale, drawBodies: sdfCanvas == nil)
     }
 
     /// Takes clicks only over an actor's targets, so the rest of the screen stays usable.
@@ -202,7 +228,7 @@ final class Stage: NSObject {
         for a in actors.reversed() {
             if let t = a.targets.first(where: { $0.0.contains(point) }) {
                 t.1()
-                recapture()
+                if sdfCanvas == nil { recapture() }
                 wake()
                 return
             }
@@ -242,7 +268,7 @@ final class Stage: NSObject {
 
     /// While everything rests, refreshes the full-screen backdrop so hovering or expanding never samples past a cropped rect.
     private func refreshIdle() {
-        guard Self.refracts else { backdrop = nil; return }
+        guard sdfCanvas == nil, Self.refracts else { backdrop = nil; return }
         guard panel != nil, link?.isPaused == true, !capturing else { return }
         capture(CGRect(origin: .zero, size: screenFrame.size))
     }
