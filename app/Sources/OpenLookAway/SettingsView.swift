@@ -373,6 +373,7 @@ private struct BreakScreenPane: View {
     @AppStorage(Key.customAlgorithm) private var customAlgorithm = ImageBlur.gaussian
     @AppStorage(Key.wallpaperSigma) private var wallpaperSigma = 60.0
     @AppStorage(Key.showBreakClock) private var showClock = true
+    @AppStorage(Key.rollingBreakDigits) private var rollingDigits = false
     @AppStorage(Key.showWindowsBehindBreak) private var showWindows = true
     @AppStorage(Key.background) private var background = 0
     @AppStorage(Key.customImage) private var customImage = ""
@@ -411,11 +412,17 @@ private struct BreakScreenPane: View {
                                  readout: backgroundOpacity.formatted(.percent.precision(.fractionLength(0))))
             }
             Toggle("Show clock on break screen", isOn: $showClock).tint(.brandPink)
+            Toggle("Roll the countdown digits", isOn: $rollingDigits).tint(.brandPink)
         } header: {
             Text("Background")
         } footer: {
-            if background != 1 || showWindows {
-                Footnote("Image blur softens the wallpaper or custom image. Window blur strength softens the live windows behind the break.")
+            VStack(alignment: .leading, spacing: 4) {
+                if background != 1 || showWindows {
+                    Footnote("Image blur softens the wallpaper or custom image. Window blur strength softens the live windows behind the break.")
+                }
+                if rollingDigits {
+                    Footnote("Rolling digits redraw the break screen on every frame, so breaks use more battery.")
+                }
             }
         }
         AppearanceProfiles()

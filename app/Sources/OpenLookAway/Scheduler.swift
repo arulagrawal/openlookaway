@@ -35,6 +35,7 @@ enum Key {
     static let soundName = "soundName"
     static let volume = "volume"
     static let showBreakClock = "showBreakClock"
+    static let rollingBreakDigits = "rollingBreakDigits" // animated countdown; redraws the break screen every frame
     static let windowBlur = "windowBlur"
     static let backgroundOpacity = "backgroundOpacity"
     static let wallpaperAlgorithm = "wallpaperAlgorithm"
@@ -58,7 +59,7 @@ enum Key {
         blinkMinutes: 0, postureMinutes: 30, customReminders: "[]",
         blinkSpot: ScreenSpot.center.rawValue, postureSpot: ScreenSpot.center.rawValue, blinkLastMinutes: 20, postureLastMinutes: 30,
         soundStart: false, soundEnd: true, soundName: "Glass", volume: 0.7,
-        showBreakClock: true, showWindowsBehindBreak: true, windowBlur: 0.65, backgroundOpacity: 0.20, wallpaperSigma: 60.0,
+        showBreakClock: true, rollingBreakDigits: false, showWindowsBehindBreak: true, windowBlur: 0.65, backgroundOpacity: 0.20, wallpaperSigma: 60.0,
         background: 0, customImage: "", customMessages: "", showTimerInMenuBar: true,
         // Dictation apps keep the mic warm; they aren't calls.
         ignoredMicApps: ["com.kitlangton.Hex", "com.superduper.superwhisper", "com.electron.wispr-flow",

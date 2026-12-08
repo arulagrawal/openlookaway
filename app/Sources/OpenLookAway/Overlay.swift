@@ -246,6 +246,7 @@ struct BreakView: View {
     let backdrop: NSImage?
     var topInset: CGFloat = 0
     @AppStorage(Key.showBreakClock) private var showClock = true
+    @AppStorage(Key.rollingBreakDigits) private var rollingDigits = false
     @AppStorage(Key.showWindowsBehindBreak) private var showWindows = true
     @AppStorage(Key.windowBlur) private var windowBlur = 0.65
     @AppStorage(Key.backgroundOpacity) private var backgroundOpacity = 0.20
@@ -293,8 +294,10 @@ struct BreakView: View {
                         .font(.system(size: 34, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(Color.breakBlue)
-                        .contentTransition(.numericText(countsDown: true))
-                        .animation(.default, value: s.displayedBreakTime)
+                        // The roll never settles with a tick every second, so the whole screen redraws at the display's
+                        // rate for the entire break. Without it nothing animates.
+                        .contentTransition(rollingDigits ? .numericText(countsDown: true) : .identity)
+                        .animation(rollingDigits ? .default : nil, value: s.displayedBreakTime)
                         .legible()
                 }
             }
