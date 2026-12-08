@@ -109,6 +109,7 @@ final class BackingActor: StageActor {
     private var body: Droplet
     private var clock = Timeline()
     private var leaving = false
+    private var lastPointer: CGPoint?
 
     /// `follow` gives the centre to chase every frame, in stage points; without it the body stays where the panel is.
     init(panel: NSPanel, margin: CGFloat, corner: CGFloat?, follow: (() -> CGPoint)? = nil) {
@@ -143,6 +144,13 @@ final class BackingActor: StageActor {
     var targets: [(CGRect, () -> Void)] { [] }
     /// A follower keeps the clock running to track the pointer.
     var busy: Bool { !clock.idle || (follow != nil && !leaving) }
+
+    /// A pointer move brings a follower back to full frame rate before it falls behind.
+    func pointer(at point: CGPoint) -> Bool {
+        guard follow != nil, !leaving, point != lastPointer else { return false }
+        lastPointer = point
+        return true
+    }
 
     func step(_ dt: Double) -> Bool {
         for run in clock.advance(dt) { run() }

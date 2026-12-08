@@ -83,11 +83,13 @@ final class Stage: NSObject {
     static let shared = Stage()
 
     private var panel: AlwaysActivePanel?
-    private let layer = CAMetalLayer()
+    /// Made on open and dropped on close: its drawables are screen-sized, about 90 MB on a Retina display.
+    private var layer: CAMetalLayer?
     private var sdfCanvas: SDFGlassCanvas?
     private var link: CADisplayLink?
     private var monitors: [Any] = []
     private var lastTime: CFTimeInterval?
+    private var clickThrough = true
     private(set) var actors: [StageActor] = []
 
     var screenFrame: CGRect { panel?.frame ?? (NSScreen.main ?? NSScreen.screens[0]).frame }
@@ -108,7 +110,9 @@ final class Stage: NSObject {
         guard let renderer = GlassRenderer.shared else { return }
         if panel == nil { open(renderer) }
         actors.append(actor)
-        link?.isPaused = false
+        // The newcomer's clock starts now, not at the last resting frame.
+        lastTime = nil
+        wake()
     }
 
     private func open(_ renderer: GlassRenderer) {
@@ -137,6 +141,8 @@ final class Stage: NSObject {
             sdfCanvas = sdf
         }
 
+        let layer = CAMetalLayer()
+        self.layer = layer
         renderer.configure(layer)
         layer.frame = stageBounds
         layer.contentsScale = screen.backingScaleFactor
@@ -162,18 +168,19 @@ final class Stage: NSObject {
         monitors = []
         sdfCanvas?.reset()
         sdfCanvas = nil
-        layer.removeFromSuperlayer()
+        layer?.removeFromSuperlayer()
+        layer = nil
         panel?.orderOut(nil)
         panel = nil
         lastTime = nil
+        clickThrough = true
     }
 
     @objc private func tick(_ link: CADisplayLink) {
         let now = link.timestamp
-        let dt = min(lastTime.map { now - $0 } ?? 1.0 / 120, 1.0 / 30)
+        let elapsed = lastTime.map { now - $0 } ?? 1.0 / 120
         lastTime = now
-        var moving = false
-        for a in actors { moving = a.step(dt) || moving }
+        let moving = Self.advance(actors, by: elapsed)
         actors.removeAll { $0.finished }
         if moving || actors.isEmpty { render() }
         updateHitTesting()
@@ -182,10 +189,26 @@ final class Stage: NSObject {
             link.isPaused = true
             lastTime = nil
         }
+        link.preferredFrameRateRange = moving ? .default : Self.restingRate
+    }
+
+    /// While actors only wait on their clocks, such as a heads-up counting down, frames come this often.
+    static let restingRate = CAFrameRateRange(minimum: 8, maximum: 15, preferred: 10)
+
+    /// Steps the actors through `elapsed` seconds of real time in slices short enough for their springs, so a resting
+    /// frame rate slows nothing down. Returns whether anything moved.
+    static func advance(_ actors: [StageActor], by elapsed: Double) -> Bool {
+        var left = min(elapsed, 0.5), moving = false
+        repeat {
+            let dt = min(left, 1.0 / 30)
+            left -= dt
+            for a in actors { moving = a.step(dt) || moving }
+        } while left > 1e-6
+        return moving
     }
 
     private func render() {
-        guard let renderer = GlassRenderer.shared else { return }
+        guard let renderer = GlassRenderer.shared, let layer else { return }
         var scene = GlassScene()
         scene.light = Self.light
         for a in actors { a.paint(into: &scene) }
@@ -206,7 +229,12 @@ final class Stage: NSObject {
         var changed = false
         for a in actors { changed = a.pointer(at: point) || changed }
         if changed { wake() }
-        panel.ignoresMouseEvents = !actors.contains { $0.targets.contains { $0.0.contains(point) } }
+        // Setting it every frame costs a WindowServer round trip, so only on a change.
+        let through = !actors.contains { $0.targets.contains { $0.0.contains(point) } }
+        if through != clickThrough {
+            clickThrough = through
+            panel.ignoresMouseEvents = through
+        }
     }
 
     fileprivate func click(at point: CGPoint) {
@@ -221,7 +249,8 @@ final class Stage: NSObject {
 
     /// Restarts the clock after an actor changes its targets.
     func wake() {
-        lastTime = nil
+        if link?.isPaused ?? true { lastTime = nil }
+        link?.preferredFrameRateRange = .default
         link?.isPaused = false
     }
 

@@ -141,6 +141,7 @@ final class StagePreviewView: NSView {
             actor = ReminderActor(r, place: place, orbTop: top, restore: { _ in })
         }
         lastTime = nil
+        link.preferredFrameRateRange = .default
         link.isPaused = false
     }
 
@@ -157,16 +158,21 @@ final class StagePreviewView: NSView {
     @objc private func tick(_ link: CADisplayLink) {
         guard shown, let actor else { stop(); return }
         let now = link.timestamp
-        let dt = min(lastTime.map { now - $0 } ?? 1.0 / 120, 1.0 / 30)
+        let elapsed = min(lastTime.map { now - $0 } ?? 1.0 / 120, 0.5)
         lastTime = now
-        _ = actor.step(dt)
+        var moving = Stage.advance([actor], by: elapsed)
         if let target = actor.targets.first {
-            clickable += dt
-            if clickable >= Self.press { clickable = 0; target.1() }
+            clickable += elapsed
+            if clickable >= Self.press { clickable = 0; target.1(); moving = true }
         } else {
             clickable = 0
         }
-        guard actor.finished else { render(); return }
+        // A resting pill waits on its clock, so it needs few frames and no redraws.
+        link.preferredFrameRateRange = moving ? .default : Stage.restingRate
+        guard actor.finished else {
+            if moving { render() }
+            return
+        }
         stop()
         nextPlay = Timer.scheduledTimer(withTimeInterval: Self.rest, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.replay() }
