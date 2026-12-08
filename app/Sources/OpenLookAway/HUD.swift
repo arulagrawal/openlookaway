@@ -8,7 +8,7 @@ enum HUD {
         case posture, blink
 
         /// Where this nudge appears, as chosen in Settings.
-        var spot: NudgeSpot { NudgeSpot(rawValue: UserDefaults.standard.integer(forKey: spotKey)) ?? .center }
+        var spot: ScreenSpot { ScreenSpot(rawValue: UserDefaults.standard.integer(forKey: spotKey)) ?? .center }
         var spotKey: String { self == .posture ? Key.postureSpot : Key.blinkSpot }
     }
 

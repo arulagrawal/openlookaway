@@ -4,14 +4,14 @@ import SwiftUI
 /// A miniature of the main screen that loops the real nudge, drawn by the real glass renderer, at `spot`.
 struct NudgePreview: NSViewRepresentable {
     let kind: HUD.Nudge
-    let spot: NudgeSpot
+    let spot: ScreenSpot
 
     func makeNSView(context: Context) -> NudgePreviewView { NudgePreviewView(kind: kind, spot: spot) }
     func updateNSView(_ view: NudgePreviewView, context: Context) { view.spot = spot }
 }
 
 /// Plays a `NudgeActor` on a stage that stands for the main screen shrunk to `width` points, so the 80pt orb keeps its
-/// tuned bevels and ink and only the render scale changes. Spots come from `NudgeSpot.home` on the real screen, scaled
+/// tuned bevels and ink and only the render scale changes. Spots come from `ScreenSpot.home` on the real screen, scaled
 /// down, so the miniature places the orb where the real one goes. The display link runs only while an actor is alive
 /// and the preview is on screen.
 @MainActor
@@ -24,7 +24,7 @@ final class NudgePreviewView: NSView {
     static var aspect: CGFloat { Stage.shared.screenFrame.width / Stage.shared.screenFrame.height }
 
     private let kind: HUD.Nudge
-    var spot: NudgeSpot {
+    var spot: ScreenSpot {
         didSet { if spot != oldValue { replay() } }
     }
     private let metal = CAMetalLayer()
@@ -35,7 +35,7 @@ final class NudgePreviewView: NSView {
     private var backdrop: (image: CGImage, texture: MTLTexture)?
     private var observers: [NSObjectProtocol] = []
 
-    init(kind: HUD.Nudge, spot: NudgeSpot) {
+    init(kind: HUD.Nudge, spot: ScreenSpot) {
         self.kind = kind
         self.spot = spot
         super.init(frame: .zero)
@@ -157,7 +157,7 @@ final class NudgePreviewView: NSView {
     /// The real spot scaled down, then nudged inward just enough that the resting orb is never cut by the frame.
     private var home: CGPoint {
         let s = Stage.shared, f = Self.width / s.screenFrame.width
-        let p = spot.home(stage: s.screenFrame.size, usable: s.usable)
+        let p = spot.home(stage: s.screenFrame.size, usable: s.usable, reach: .orb)
         let size = Self.stage, inset = 48.0
         return CGPoint(x: min(max(p.x * f, inset), size.width - inset), y: min(max(p.y * f, inset), size.height - inset))
     }

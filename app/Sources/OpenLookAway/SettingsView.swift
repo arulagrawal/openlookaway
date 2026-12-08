@@ -305,7 +305,7 @@ private struct NudgeCard: View {
     @AppStorage private var minutes: Int
     /// The interval that turning the nudge back on restores.
     @AppStorage private var last: Int
-    @AppStorage private var spot: NudgeSpot
+    @AppStorage private var spot: ScreenSpot
     @ViewState private var hovering = false
 
     init(kind: HUD.Nudge) {
@@ -393,14 +393,14 @@ private struct NudgeCard: View {
 
 /// Nine dots on a little brand-coloured screen. The ringed one is where the nudge appears.
 private struct SpotGrid: View {
-    @Binding var selection: NudgeSpot
-    @ViewState private var hovered: NudgeSpot?
+    @Binding var selection: ScreenSpot
+    @ViewState private var hovered: ScreenSpot?
 
     var body: some View {
         Grid(horizontalSpacing: 0, verticalSpacing: 0) {
             ForEach(0..<3, id: \.self) { row in
                 GridRow {
-                    ForEach(0..<3, id: \.self) { col in dot(NudgeSpot(rawValue: row * 3 + col) ?? .center) }
+                    ForEach(0..<3, id: \.self) { col in dot(ScreenSpot(rawValue: row * 3 + col) ?? .center) }
                 }
             }
         }
@@ -413,7 +413,7 @@ private struct SpotGrid: View {
         .animation(.easeOut(duration: 0.12), value: hovered)
     }
 
-    private func dot(_ s: NudgeSpot) -> some View {
+    private func dot(_ s: ScreenSpot) -> some View {
         let on = s == selection, hover = hovered == s
         return Button { selection = s } label: {
             ZStack {
@@ -433,7 +433,7 @@ private struct SpotGrid: View {
     }
 }
 
-private extension NudgeSpot {
+private extension ScreenSpot {
     var name: String {
         ["Top left", "Top", "Top right", "Left", "Center", "Right", "Bottom left", "Bottom", "Bottom right"][rawValue]
     }

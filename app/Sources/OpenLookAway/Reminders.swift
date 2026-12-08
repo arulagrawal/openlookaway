@@ -358,7 +358,7 @@ extension Stage {
 
     func nudge(_ kind: HUD.Nudge) -> Bool {
         makeRoom(except: nil)
-        guard let actor = NudgeActor(kind, home: kind.spot.home(stage: screenFrame.size, usable: usable)) else { return false }
+        guard let actor = NudgeActor(kind, home: kind.spot.home(stage: screenFrame.size, usable: usable, reach: .orb)) else { return false }
         add(actor)
         return true
     }
@@ -371,22 +371,37 @@ extension Stage {
     }
 }
 
-/// One of nine places a nudge can rest, row by row from the top left.
-enum NudgeSpot: Int, CaseIterable {
+/// One of nine places a nudge or reminder can rest, row by row from the top left.
+enum ScreenSpot: Int, CaseIterable, Codable {
     case topLeading, top, topTrailing, leading, center, trailing, bottomLeading, bottom, bottomTrailing
 
-    /// How far a nudge's arrival paints around its resting centre, in points: the orb's top, the ripple's visible reach
-    /// to each side, and posture's stretched arrival (189pt) with its shadow below.
-    private static let reach = (top: 48.0, side: 120.0, bottom: 210.0)
-    /// Space between a resting orb and the menu bar, Dock or screen edge.
-    private static let gap = 52.0
+    /// How far an arrival paints around its resting centre, in points: the body, and its droplet, ripple and stretch
+    /// above, beside and below it.
+    struct Reach {
+        var body: CGSize
+        var top, side, bottom: CGFloat
+
+        /// The 80pt nudge orb. Posture's stretched arrival hangs 189pt below its centre with its shadow, and the ripple
+        /// reaches 116pt to each side.
+        static let orb = Reach(body: CGSize(width: 80, height: 80), top: 48, side: 120, bottom: 210)
+
+        /// A reminder pill of `size`. Its droplet rises from 1.15 heights below, and its ripple, centred 0.86 heights
+        /// below, runs about 76pt past the outline.
+        static func pill(_ size: CGSize) -> Reach {
+            let h = size.height
+            return Reach(body: size, top: max(h / 2 + 8, 76 - 0.36 * h), side: size.width / 2 + 76, bottom: 1.36 * h + 76)
+        }
+    }
+
+    /// Space between a resting body and the menu bar, Dock or screen edge.
+    private static let gap = 12.0
 
     /// The resting centre on a stage of `size`, where `usable` is the part clear of the menu bar and Dock, both in stage
     /// points. The centre is the long-standing reminder spot, and every spot keeps the whole arrival on screen.
-    func home(stage size: CGSize, usable: CGRect) -> CGPoint {
-        let r = Self.reach, g = Self.gap
-        let xs = [max(usable.minX + g, r.side), size.width / 2, min(usable.maxX - g, size.width - r.side)]
-        let ys = [max(usable.minY + g, r.top), size.height * 0.32, min(usable.maxY - g, size.height - r.bottom)]
+    func home(stage size: CGSize, usable: CGRect, reach r: Reach) -> CGPoint {
+        let gx = Self.gap + r.body.width / 2, gy = Self.gap + r.body.height / 2
+        let xs = [max(usable.minX + gx, r.side), size.width / 2, min(usable.maxX - gx, size.width - r.side)]
+        let ys = [max(usable.minY + gy, r.top), size.height * 0.32, min(usable.maxY - gy, size.height - r.bottom)]
         return CGPoint(x: xs[rawValue % 3], y: ys[rawValue / 3])
     }
 }

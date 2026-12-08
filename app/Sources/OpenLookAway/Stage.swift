@@ -99,7 +99,7 @@ final class Stage: NSObject {
     }
 
     /// Where reminders appear: centred, a little above the middle.
-    var home: CGPoint { NudgeSpot.center.home(stage: screenFrame.size, usable: usable) }
+    var home: CGPoint { ScreenSpot.center.home(stage: screenFrame.size, usable: usable, reach: .orb) }
 
     /// The stage clear of the menu bar and Dock, in stage points.
     var usable: CGRect {
