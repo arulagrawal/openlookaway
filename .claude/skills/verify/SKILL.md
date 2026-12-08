@@ -79,6 +79,8 @@ Proof standards: show the surface appearing from the real trigger (a launch flag
 
 The `--snapshots <dir>` mode of the binary renders every pane offscreen to PNG. It is a crash check, not proof of how things look: its sidebar renders dim and the glass renders flat.
 
+For rapid Metal shader and `GlassInk` iteration across dark, light, wallpaper, split-edge, and no-backdrop scenes without booting the VM, use the offscreen Metal harness in [glass-harness.md](glass-harness.md) (`.claude/skills/verify/scripts/glass-preview.sh`). Use the VM afterward to verify live animation, hover, and ScreenCaptureKit capture.
+
 ## Cleanup
 
 `$S cleanup` stops only the copy it started, deletes its defaults domain and its app copy. Evidence stays in `/tmp/openlookaway-verify/evidence`. Run it after every drive, including failed ones.
