@@ -34,8 +34,9 @@ final class StagePreviewView: NSView {
 
     static var aspect: CGFloat { Stage.shared.screenFrame.width / Stage.shared.screenFrame.height }
 
-    /// How long a sticky reminder waits before the preview presses its check, so the loop moves on.
-    private static let press = 4.2
+    /// How long something stays clickable, such as a sticky reminder's check, before the preview clicks it, so the loop
+    /// moves on. It counts from when the actor offers the target, so it follows the actor's own timing.
+    private static let press = 2.6
 
     var item: StagePreview.Item {
         didSet { if item != oldValue { replay() } }
@@ -43,6 +44,8 @@ final class StagePreviewView: NSView {
     private let metal = CAMetalLayer()
     private var link: CADisplayLink?
     private var lastTime: CFTimeInterval?
+    /// How long the actor has offered something to click.
+    private var clickable = 0.0
     private var actor: StageActor?
     private var nextPlay: Timer?
     private var backdrop: (image: CGImage, texture: MTLTexture)?
@@ -137,13 +140,7 @@ final class StagePreviewView: NSView {
             actor = NudgeActor(kind, home: place(.orb))
         case .reminder(let r):
             let top = Stage.shared.usable.minY * Self.width / Stage.shared.screenFrame.width + 8
-            let a = ReminderActor(r, place: place, orbTop: top, restore: { _ in })
-            actor = a
-            if r.sticky {
-                nextPlay = Timer.scheduledTimer(withTimeInterval: Self.press, repeats: false) { _ in
-                    MainActor.assumeIsolated { a?.dismiss() }
-                }
-            }
+            actor = ReminderActor(r, place: place, orbTop: top, restore: { _ in })
         }
         lastTime = nil
         link.isPaused = false
@@ -153,6 +150,7 @@ final class StagePreviewView: NSView {
         nextPlay?.invalidate()
         nextPlay = nil
         actor = nil
+        clickable = 0
         link?.isPaused = true
         lastTime = nil
         render()
@@ -164,6 +162,12 @@ final class StagePreviewView: NSView {
         let dt = min(lastTime.map { now - $0 } ?? 1.0 / 120, 1.0 / 30)
         lastTime = now
         _ = actor.step(dt)
+        if let target = actor.targets.first {
+            clickable += dt
+            if clickable >= Self.press { clickable = 0; target.1() }
+        } else {
+            clickable = 0
+        }
         guard actor.finished else { render(); return }
         stop()
         nextPlay = Timer.scheduledTimer(withTimeInterval: Self.rest, repeats: false) { [weak self] _ in

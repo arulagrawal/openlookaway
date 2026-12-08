@@ -31,7 +31,7 @@ To see the ripple bend the screen, launch with `VERIFY_DIRECT=1` so the copy inh
 - A `launch` without `VERIFY_DIRECT=1` has no Screen Recording grant, so the ripple is a faint crest (dark) or faint shade (light) and Settings, General offers "Allow…".
 - Check button and orb take real clicks: `$S click X Y` (top-left screen points). The orb sits at `864 50` in the VM; the check of a centred medium pill is about `991 356`; find the check with a `full` shot (full-shot pixels / 2 = points).
 - `cleanup` deletes the test domain, seeded reminders included. Run `cleanup` before `seed`, never after.
-- A sticky reminder's preview presses its own check after 4.2 s, so the loop goes on.
+- A sticky reminder's preview presses its own check 2.6 s after the check appears, so the loop goes on and follows the reminder's own timing.
 - `-showReminders` calls each reminder once and does not retry, so a second sticky reminder is dropped while the first is up as a pill or an orb.
 - Both reminders due on the same tick fire one per tick. A non-sticky second collapses the first a second later; a sticky second waits until the first is done.
 - The play button and preview clicks are skipped silently while a heads-up, countdown or sticky reminder is up.
