@@ -8,7 +8,7 @@ final class DualKawase {
     private let down, up: MTLComputePipelineState
     let context: CIContext
     private let linear = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
-    // Reuse a pyramid between renders of the same dimensions. The caller serializes access.
+    // The pyramid for the render in progress. The caller serializes access and calls `purge()` when done with it.
     private var textures: [Int: MTLTexture] = [:]
     private var size = CGSize.zero
 
@@ -21,7 +21,14 @@ final class DualKawase {
         self.queue = queue
         self.down = down
         self.up = up
-        context = CIContext(mtlCommandQueue: queue)
+        context = CIContext(mtlCommandQueue: queue, options: [.cacheIntermediates: false])
+    }
+
+    /// Frees the pyramid, over 130 MB in half floats on a Retina screen. Renders are minutes apart.
+    func purge() {
+        textures.removeAll()
+        size = .zero
+        context.clearCaches()
     }
 
     private func texture(_ slot: Int, _ width: Int, _ height: Int) -> MTLTexture? {

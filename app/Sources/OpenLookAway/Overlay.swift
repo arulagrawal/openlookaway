@@ -148,7 +148,7 @@ struct ImageSettings: Hashable {
 
 enum Backdrop {
     private static let lock = NSLock()
-    private static let context = CIContext()
+    private static let context = CIContext(options: [.cacheIntermediates: false])
     private static let kawase = DualKawase()
     private static let cache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
@@ -202,21 +202,34 @@ enum Backdrop {
         let key = "\(url.path)|\(revision?.timeIntervalSince1970 ?? 0)|\(settings)|\(limit)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         guard let source = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return nil }
-        let scale = min(1, CGFloat(limit) / max(source.extent.width, source.extent.height))
-        let extent = CGRect(x: 0, y: 0, width: max(1, (source.extent.width * scale).rounded()),
-                            height: max(1, (source.extent.height * scale).rounded()))
-        var image = source.transformed(by: CGAffineTransform(scaleX: extent.width/source.extent.width,
-                                                              y: extent.height/source.extent.height)).cropped(to: extent)
-        let radius = min(120, max(0, settings.radius)) * scale
+        let fit = min(1, CGFloat(limit) / max(source.extent.width, source.extent.height))
+        let full = CGRect(x: 0, y: 0, width: max(1, (source.extent.width * fit).rounded()),
+                          height: max(1, (source.extent.height * fit).rounded()))
+        let radius = min(120, max(0, settings.radius)) * fit
+        // A heavy blur leaves no detail a smaller image can't hold, so the result is kept at up to 1/8 size and the
+        // display scales it up. Sigma stays at least 8 pixels at that size, so scaling up adds no steps.
+        let shrink = min(8, max(1, (radius / 8).rounded(.down)))
+        let extent = CGRect(x: 0, y: 0, width: max(1, (full.width / shrink).rounded()),
+                            height: max(1, (full.height / shrink).rounded()))
+        func resized(_ image: CIImage, from: CGRect, to: CGRect) -> CIImage {
+            image.transformed(by: CGAffineTransform(scaleX: to.width / from.width, y: to.height / from.height)).cropped(to: to)
+        }
+        var image = resized(source, from: source.extent, to: full)
         var renderer = context
+        // The result is cached as a CGImage, so nothing the render used is needed after it.
+        defer {
+            context.clearCaches()
+            kawase?.purge()
+        }
         if radius > 0 {
             if settings.algorithm == .dualKawase, let kawase, let filtered = kawase.filter(image, radius: radius) {
-                image = filtered
+                // Dual Kawase blends discrete pyramid levels, so it blurs at full size to keep its look and shrinks after.
+                image = resized(filtered, from: full, to: extent)
                 renderer = kawase.context
             } else {
-                image = image.clampedToExtent().applyingGaussianBlur(sigma: radius).cropped(to: extent)
+                // The same Gaussian on the shrunk image, for a fraction of the work.
+                image = resized(image, from: full, to: extent).clampedToExtent().applyingGaussianBlur(sigma: radius / shrink).cropped(to: extent)
             }
-
         }
         guard let cg = renderer.createCGImage(image, from: extent, format: .RGBA8,
                                               colorSpace: source.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
