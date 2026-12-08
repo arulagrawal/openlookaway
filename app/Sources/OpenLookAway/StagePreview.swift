@@ -48,7 +48,6 @@ final class StagePreviewView: NSView {
     private var clickable = 0.0
     private var actor: StageActor?
     private var nextPlay: Timer?
-    private var backdrop: (image: CGImage, texture: MTLTexture)?
     private var observers: [NSObjectProtocol] = []
 
     init(item: StagePreview.Item) {
@@ -71,8 +70,7 @@ final class StagePreviewView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     private func refreshBackdrop() {
-        backdrop = Self.makeBackdrop()
-        layer?.contents = backdrop?.image
+        layer?.contents = Self.makeBackdrop()
     }
 
     override func layout() {
@@ -201,13 +199,12 @@ final class StagePreviewView: NSView {
         // so step down to the one that matches instead of aliasing.
         let minified = log2(Stage.shared.scale / scale)
         scene.labels = scene.labels.map { var l = $0; l.blur += minified; return l }
-        let back = backdrop.map { ($0.texture, CGRect(origin: .zero, size: Self.stage)) }
-        renderer.draw(scene, in: metal, backdrop: back, scale: scale)
+        renderer.draw(scene, in: metal, scale: scale)
     }
 
     /// The bundled wallpaper with the main screen's menu bar and Dock sketched on, dimmed in dark mode so the dark glass
-    /// sits on a dusk version of it. The layer shows it and the glass refracts the same pixels, so the two always line up.
-    private static func makeBackdrop() -> (image: CGImage, texture: MTLTexture)? {
+    /// sits on a dusk version of it.
+    private static func makeBackdrop() -> CGImage? {
         guard let url = Bundle.main.url(forResource: "wall-blue", withExtension: "jpg"),
               let wall = NSImage(contentsOf: url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
         let px = 2.0, size = stage, w = Int(size.width * px), h = Int(size.height * px)
@@ -235,7 +232,6 @@ final class StagePreviewView: NSView {
             ctx.addPath(CGPath(roundedRect: shelf, cornerWidth: shelf.height * 0.3, cornerHeight: shelf.height * 0.3, transform: nil))
             ctx.fillPath()
         }
-        guard let image = ctx.makeImage(), let texture = GlassRenderer.shared?.texture(image) else { return nil }
-        return (image, texture)
+        return ctx.makeImage()
     }
 }
