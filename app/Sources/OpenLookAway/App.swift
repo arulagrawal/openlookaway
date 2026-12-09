@@ -7,7 +7,8 @@ struct OpenLookAwayApp: App {
     @Environment(\.openSettings) private var openSettings
 
     init() {
-        Snapshots.runIfRequested()
+        // Offscreen snapshots must never register Login Items, set first-launch flags, or show onboarding.
+        if Snapshots.runIfRequested() { return }
         // First launch: start at login and open the welcome window so the user sees where the
         // menu bar app lives. `-showOnboarding YES` opens it again.
         let first = !UserDefaults.standard.bool(forKey: "launched")

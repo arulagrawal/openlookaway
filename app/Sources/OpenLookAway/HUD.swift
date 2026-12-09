@@ -15,6 +15,8 @@ enum HUD {
     /// Weak, because the stage owns it until it has left, so this clears itself.
     private static weak var card: HeadsUpActor?
     private static var follower: BackingActor?
+    /// The countdown Settings is previewing, if that is the one up.
+    private static weak var previewFollower: BackingActor?
 
     // MARK: Heads-up
 
@@ -40,11 +42,12 @@ enum HUD {
 
     // MARK: Floating countdown
 
-    static func floatingCountdown(_ s: Scheduler) {
+    /// `preview` makes the pill count 05 to 01 from that moment instead of following the scheduler.
+    static func floatingCountdown(_ s: Scheduler, preview: Date? = nil) {
         guard follower == nil else { return }
         card?.leave()
         card = nil
-        let p = makePanel(FollowerPill(s: s))
+        let p = makePanel(FollowerPill(s: s, preview: preview))
         let stage = Stage.shared
         // Below and to the right of the pointer, measured to the pill's centre.
         let offset = CGSize(width: 18 + p.frame.width / 2 - FollowerPill.margin, height: 14 + p.frame.height / 2 - FollowerPill.margin)
@@ -52,6 +55,25 @@ enum HUD {
             let m = stage.stagePoint(NSEvent.mouseLocation)
             return CGPoint(x: m.x + offset.width, y: m.y + offset.height)
         }
+    }
+
+    /// Settings' preview of the cursor countdown: the real pill follows the pointer for its five seconds, then leaves on
+    /// its own. Previewing again while it is up puts it away. It never replaces a countdown that is really running.
+    static func previewCountdown(_ s: Scheduler) {
+        if let mine = previewFollower, follower === mine { return hideFollower() }
+        guard follower == nil else { return }
+        floatingCountdown(s, preview: .now)
+        guard let mine = follower else { return }
+        previewFollower = mine
+        Task {
+            try? await Task.sleep(for: .seconds(5.4))
+            if follower === mine { hideFollower() }
+        }
+    }
+
+    private static func hideFollower() {
+        follower?.leave()
+        follower = nil
     }
 
     // MARK: Nudges and reminders
@@ -74,8 +96,7 @@ enum HUD {
 
     static func hideAlerts() {
         card?.leave()
-        follower?.leave()
-        follower = nil
+        hideFollower()
     }
 
     // MARK: Plumbing
@@ -181,6 +202,9 @@ final class BackingActor: StageActor {
 struct FollowerPill: View {
     static let margin: CGFloat = 30
     let s: Scheduler
+    /// Set by Settings' preview: counts 05 to 01 from this moment instead of showing the scheduler's time.
+    var preview: Date?
+
     var body: some View {
         label.foregroundStyle(.primary).padding(Self.margin)
     }
@@ -189,7 +213,7 @@ struct FollowerPill: View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 6).fill(.brand).frame(width: 22, height: 22)
                 .overlay(Image(nsImage: MenuBarIcon.image(text: nil)).foregroundStyle(.white))
-            Text("Starting break in \(String(format: "%02d", max(s.remaining, 0)))")
+            countdown
                 .font(.system(size: 13, weight: .semibold))
                 .monospacedDigit()
         }
@@ -197,6 +221,18 @@ struct FollowerPill: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
     }
+
+    @ViewBuilder private var countdown: some View {
+        if let start = preview {
+            TimelineView(.periodic(from: start, by: 1)) { ctx in
+                Text(Self.text(max(5 - Int(ctx.date.timeIntervalSince(start)), 1)))
+            }
+        } else {
+            Text(Self.text(max(s.remaining, 0)))
+        }
+    }
+
+    static func text(_ seconds: Int) -> String { "Starting break in \(String(format: "%02d", seconds))" }
 }
 
 /// The heads-up: a glass pill with the countdown. While the pointer is on it, round +1, +5 and +15 buttons bud off its
@@ -225,8 +261,25 @@ final class HeadsUpActor: StageActor {
     private var expired = false
     private var leaving = false
 
+    /// Where the pill rests, from its width and height, and which way its buttons grow, in stage points.
+    typealias Placement = (_ pill: CGFloat, _ height: CGFloat) -> (center: CGPoint, direction: CGFloat)
+
+    /// The heads-up spot the Alerts setting picks on the real screen.
+    private static func onScreen(_ pill: CGFloat, _ h: CGFloat) -> (center: CGPoint, direction: CGFloat) {
+        let stage = Stage.shared
+        let vf = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let position = UserDefaults.standard.integer(forKey: Key.alertPosition)
+        let x: CGFloat = switch position {
+        case 0: vf.minX - stage.screenFrame.minX + 32 + pill / 2
+        case 2: vf.maxX - stage.screenFrame.minX - 32 - pill / 2
+        default: stage.screenFrame.width / 2
+        }
+        return (CGPoint(x: x, y: stage.menuBarHeight + 28 + h / 2), position == 2 ? -1 : 1)
+    }
+
     /// `text` is read every frame and the label re-rendered when it changes, so a countdown stays live.
-    init?(icon: AnyView? = nil, text: @escaping () -> String, buttons: [(String, () -> Void)] = [], lifetime: Double) {
+    init?(icon: AnyView? = nil, text: @escaping () -> String, buttons: [(String, () -> Void)] = [], lifetime: Double,
+          placement: Placement? = nil) {
         let h = height
         self.icon = icon
         self.text = text
@@ -240,18 +293,10 @@ final class HeadsUpActor: StageActor {
         group = nextGlassGroup
         buds = buttons.map { _ in Spring(0) }
         marks = buttons.map { _ in Spring(0) }
-        let stage = Stage.shared
         let pill = Self.pillWidth(label, h)
-        let vf = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
-        // The pill sits in the heads-up spot the Alerts setting picks.
-        let position = UserDefaults.standard.integer(forKey: Key.alertPosition)
-        let x: CGFloat = switch position {
-        case 0: vf.minX - stage.screenFrame.minX + 32 + pill / 2
-        case 2: vf.maxX - stage.screenFrame.minX - 32 - pill / 2
-        default: stage.screenFrame.width / 2
-        }
-        direction = position == 2 ? -1 : 1
-        body = Droplet(at: CGPoint(x: x, y: stage.menuBarHeight + 28 + h / 2), size: CGSize(width: pill, height: h), rise: 0.6)
+        let spot = (placement ?? Self.onScreen)(pill, h)
+        direction = spot.direction
+        body = Droplet(at: spot.center, size: CGSize(width: pill, height: h), rise: 0.6)
         clock.after(0.03) { [self] in reveal.to(1, 0.26, 1) }
         clock.after(lifetime) { [self] in
             expired = true

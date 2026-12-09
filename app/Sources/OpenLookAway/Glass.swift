@@ -135,16 +135,52 @@ final class GlassRenderer {
     }
 
     /// Draws SDF-clipped labels (and fallback Metal bodies/ripples when `SDFGlassCanvas` is unavailable).
-    func draw(_ scene: GlassScene, in layer: CAMetalLayer, scale: CGFloat, drawBodies: Bool = true, drawRipples: Bool = true) {
-        guard let drawable = layer.nextDrawable(), let cb = queue.makeCommandBuffer() else { return }
+    /// Pass `backdrop` when a miniature preview wants real glass refraction over its own desktop image.
+    func draw(_ scene: GlassScene, in layer: CAMetalLayer, scale: CGFloat, drawBodies: Bool = true, drawRipples: Bool = true,
+              backdrop: MTLTexture? = nil) {
+        guard let drawable = layer.nextDrawable(), let cb = queue.makeCommandBuffer(),
+              encode(scene, into: drawable.texture, size: layer.drawableSize, scale: scale, drawBodies: drawBodies,
+                     drawRipples: drawRipples, backdrop: backdrop, on: cb) else { return }
+        cb.present(drawable)
+        cb.commit()
+    }
+
+    /// Renders `scene` to a transparent image through the same encoder `draw` uses, for offscreen captures that can't
+    /// read a `CAMetalLayer`. `size` is in stage points; the image is `size * scale` pixels, premultiplied in Display P3.
+    func renderOffscreen(_ scene: GlassScene, size: CGSize, scale: CGFloat, backdrop: MTLTexture? = nil) -> CGImage? {
+        let w = Int((size.width * scale).rounded()), h = Int((size.height * scale).rounded())
+        guard w > 0, h > 0 else { return nil }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]
+        d.storageMode = device.hasUnifiedMemory ? .shared : .managed
+        guard let texture = device.makeTexture(descriptor: d), let cb = queue.makeCommandBuffer(),
+              encode(scene, into: texture, size: CGSize(width: w, height: h), scale: scale, drawBodies: true,
+                     drawRipples: true, backdrop: backdrop, on: cb) else { return nil }
+        if texture.storageMode == .managed, let blit = cb.makeBlitCommandEncoder() {
+            blit.synchronize(resource: texture)
+            blit.endEncoding()
+        }
+        cb.commit()
+        cb.waitUntilCompleted()
+        guard cb.status == .completed,
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: colorSpace,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+              let data = ctx.data else { return nil }
+        texture.getBytes(data, bytesPerRow: ctx.bytesPerRow, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+        return ctx.makeImage()
+    }
+
+    /// Encodes the glass and label passes for `scene` into `texture`, whose size in pixels is `size`.
+    @discardableResult
+    private func encode(_ scene: GlassScene, into texture: MTLTexture, size: CGSize, scale: CGFloat, drawBodies: Bool,
+                        drawRipples: Bool, backdrop: MTLTexture?, on cb: MTLCommandBuffer) -> Bool {
         let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = drawable.texture
+        pass.colorAttachments[0].texture = texture
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         pass.colorAttachments[0].storeAction = .store
-        guard let enc = cb.makeRenderCommandEncoder(descriptor: pass) else { return }
+        guard let enc = cb.makeRenderCommandEncoder(descriptor: pass) else { return false }
 
-        let size = layer.drawableSize
         let s = Float(scale)
         let full = CGRect(origin: .zero, size: size)
         let area = CGRect(x: scene.bounds.minX * scale, y: scene.bounds.minY * scale,
@@ -160,11 +196,11 @@ final class GlassRenderer {
                 [SIMD4(Float(r.center.x) * s, Float(r.center.y) * s, Float(r.size.width / 2) * s, Float(r.size.height / 2) * s),
                  SIMD4(Float(min(r.size.width, r.size.height) / 2) * s, Float(r.progress), 0, 0)]
             }
-            var u = SIMD4(Float(size.width), Float(size.height), s, 0)
+            var u = SIMD4(Float(size.width), Float(size.height), s, backdrop == nil ? 0 : 1)
             let rippleCount = drawRipples ? scene.ripples.count : 0
             var glassCounts = SIMD4(Float(drawBodies ? scene.bodies.count : 0), Float(rippleCount), 12, scene.light ? 1 : 0)
             var labelCounts = SIMD4(Float(scene.bodies.count), Float(rippleCount), 12, scene.light ? 1 : 0)
-            var backRect = SIMD4<Float>(0, 0, 1, 1)
+            var backRect = SIMD4<Float>(0, 0, Float(size.width), Float(size.height))
             if bodies.isEmpty { bodies = [.zero, .zero] }
             if ripples.isEmpty { ripples = [.zero, .zero] }
 
@@ -175,7 +211,7 @@ final class GlassRenderer {
                 enc.setFragmentBytes(ripples, length: ripples.count * 16, index: 2)
                 enc.setFragmentBytes(&glassCounts, length: 16, index: 3)
                 enc.setFragmentBytes(&backRect, length: 16, index: 4)
-                enc.setFragmentTexture(nil, index: 0)
+                enc.setFragmentTexture(backdrop, index: 0)
                 enc.setFragmentSamplerState(sampler, index: 0)
                 enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             }
@@ -199,8 +235,7 @@ final class GlassRenderer {
             }
         }
         enc.endEncoding()
-        cb.present(drawable)
-        cb.commit()
+        return true
     }
 
     private static let shader = """
