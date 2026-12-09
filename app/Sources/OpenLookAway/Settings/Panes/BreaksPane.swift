@@ -1,12 +1,10 @@
 import SwiftUI
 
-/// The tabs of the Breaks pane, picked in the window toolbar. `-breaksTab Look` on the command line opens a given one.
+/// The tabs of the Breaks pane. `-breaksTab Look` on the command line opens a given one.
 enum BreakTab: String, CaseIterable {
     case schedule = "Schedule", rules = "Rules", look = "Look", text = "Text", sound = "Sound"
 }
 
-/// Everything about the break: a live miniature and a summary on top, then one tab of settings. The miniature sits above
-/// the tabs because it reacts to all of them: the schedule turns it orange for exercise, the rules change its buttons.
 struct BreaksPane: View {
     @AppStorage("breaksTab") private var tab = BreakTab.schedule
     @AppStorage(Key.workMinutes) private var workMinutes = 20
@@ -27,7 +25,7 @@ struct BreaksPane: View {
     private var dark: Bool { editingDark ?? (systemScheme == .dark) }
 
     var body: some View {
-        Group {
+        Form {
             CardSection { header }
             switch tab {
             case .schedule: ScheduleTab()
@@ -37,34 +35,37 @@ struct BreaksPane: View {
             case .sound: BreakSoundTab()
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("Section", selection: $tab) {
-                    ForEach(BreakTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-            }
-        }
+        .formStyle(.grouped)
+        .background(BreakCategoryAccessory(tab: $tab))
     }
 
     private var header: some View {
         HStack(alignment: .center, spacing: 16) {
             PreviewFrame(action: preview) { BreakPreview(dark: dark, message: sampleMessage) }
-                .frame(width: 256)
+                .frame(minWidth: 240, idealWidth: 288, maxWidth: 288)
+                .overlay(alignment: .bottomTrailing) {
+                    if tab == .look {
+                        Text(dark ? "Dark" : "Light")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.white.opacity(0.9))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(.black.opacity(0.55), in: Capsule())
+                            .padding(6)
+                            .allowsHitTesting(false)
+                    }
+                }
             VStack(alignment: .leading, spacing: 4) {
                 Text(cadence).font(.headline)
-                Text(longBreaks).foregroundStyle(.secondary)
-                Text(rules).foregroundStyle(.secondary)
+                Text(longBreaks).font(.subheadline).foregroundStyle(.secondary)
+                Text(rules).font(.subheadline).foregroundStyle(.secondary)
                 Button(action: preview) { Label("Preview Break", systemImage: "play.fill") }
+                    .buttonStyle(.bordered)
                     .padding(.top, 6)
-                Text("Previewing \(dark ? "dark" : "light")").font(.caption).foregroundStyle(.secondary)
             }
-            Spacer(minLength: 0)
+            .layoutPriority(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.bottom, 12)
     }
 
     private func preview() { Scheduler.shared.startBreak(preview: true) }
@@ -89,6 +90,60 @@ struct BreaksPane: View {
     }
 }
 
+/// A Settings-scene toolbar gets its own row. A trailing title-bar accessory shares the existing title row.
+private struct BreakCategoryAccessory: NSViewRepresentable {
+    @Binding var tab: BreakTab
+
+    final class Anchor: NSView {
+        let accessory = NSTitlebarAccessoryViewController()
+        let categories = NSSegmentedControl(labels: BreakTab.allCases.map(\.rawValue), trackingMode: .selectOne, target: nil, action: nil)
+        var selection: Binding<BreakTab>?
+
+        @objc func selectCategory() {
+            let index = categories.selectedSegment
+            guard BreakTab.allCases.indices.contains(index) else { return }
+            selection?.wrappedValue = BreakTab.allCases[index]
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if window !== newWindow { accessory.removeFromParent() }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.addTitlebarAccessoryViewController(accessory)
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor {
+        let anchor = Anchor()
+        let control = anchor.categories
+        control.target = anchor
+        control.action = #selector(Anchor.selectCategory)
+        control.segmentDistribution = .fit
+        control.segmentStyle = .texturedRounded
+        #if compiler(>=6.4)
+        if #available(macOS 27, *) { control.role = .tabs }
+        #endif
+        control.selectedSegmentBezelColor = .systemGray
+        control.setAccessibilityLabel("Break category")
+        control.sizeToFit()
+        let inset = NSView(frame: NSRect(x: 0, y: 0, width: control.frame.width + 12, height: control.frame.height))
+        inset.addSubview(control)
+        anchor.accessory.layoutAttribute = .right
+        anchor.accessory.view = inset
+        return anchor
+    }
+
+    func updateNSView(_ anchor: Anchor, context: Context) {
+        anchor.selection = $tab
+        if let index = BreakTab.allCases.firstIndex(of: tab) {
+            anchor.categories.selectedSegment = index
+        }
+    }
+}
+
 /// "20 sec", "1 min", "1 min 30 sec".
 private func breakLength(_ seconds: Int) -> String {
     seconds < 60 ? "\(seconds) sec" : "\(seconds / 60) min\(seconds % 60 > 0 ? " \(seconds % 60) sec" : "")"
@@ -99,8 +154,7 @@ private func ordinal(_ n: Int) -> String {
     "\(n)\(n == 2 ? "nd" : n == 3 ? "rd" : "th")"
 }
 
-/// A form section title that stays bold under the miniature. The grouped form draws the first title after a card
-/// section small and grey, unlike the rest.
+/// Keeps the first section title after a `CardSection` bold and primary like the rest.
 private struct SectionTitle: View {
     let text: String
     init(_ text: String) { self.text = text }

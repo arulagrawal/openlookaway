@@ -47,16 +47,12 @@ struct SettingsView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: Binding(get: { pane }, set: { if let p = $0 { stored = p.rawValue } })) {
-                Section { rows([.general]) }
-                Section { rows([.breaks, .preBreakAlerts, .smartPause]) }
-                Section { rows([.reminders]) }
-                Section { rows([.about]) }
+                rows(Pane.allCases)
             }
             .toolbar(removing: .sidebarToggle)
             .navigationSplitViewColumnWidth(215)
         } detail: {
-            Form { content(pane) }
-                .formStyle(.grouped)
+            detailView(pane)
                 .navigationTitle(pane.rawValue)
         }
         .frame(minWidth: 720, minHeight: 480)
@@ -81,14 +77,21 @@ struct SettingsView: View {
         return h > 0 ? h : 620
     }
 
-    @ViewBuilder private func content(_ p: Pane) -> some View {
-        switch p {
-        case .general: GeneralPane()
-        case .breaks: BreaksPane()
-        case .preBreakAlerts: PreBreakAlertsPane()
-        case .smartPause: SmartPausePane()
-        case .reminders: WellnessPane()
-        case .about: AboutPane()
+    @ViewBuilder private func detailView(_ p: Pane) -> some View {
+        if p == .breaks {
+            BreaksPane()
+        } else {
+            Form {
+                switch p {
+                case .general: GeneralPane()
+                case .preBreakAlerts: PreBreakAlertsPane()
+                case .smartPause: SmartPausePane()
+                case .reminders: WellnessPane()
+                case .about: AboutPane()
+                case .breaks: EmptyView()
+                }
+            }
+            .formStyle(.grouped)
         }
     }
 }
