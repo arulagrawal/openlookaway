@@ -138,6 +138,8 @@ final class Scheduler {
     /// When a timed break ends on the wall clock, so time spent asleep still counts toward it.
     private var breakEndsAt: Date?
     private var breakTimer: Timer?
+    /// Working countdown borrowed by a preview break, handed back when the preview closes.
+    private var previewRemaining: Int?
     private var stretch = 0
     private var nextBlink = Date.distantFuture
     private var nextPosture = Date.distantFuture
@@ -357,17 +359,22 @@ final class Scheduler {
 
     // MARK: - Actions
 
-    func startBreak() {
+    /// Shows the break overlay. A `preview` is a test run from Settings: the same screen, but it hands the
+    /// working clock back when it ends and touches no stats, snoozes, sounds or screen lock.
+    func startBreak(preview: Bool = false) {
+        // A real break or preview already on screen owns the overlay, so don't replace it.
+        if preview, phase == .onBreak { return }
         breakTimer?.invalidate()
         breakTimer = nil
         let every = d.integer(forKey: Key.longBreakEvery)
         isExercise = d.bool(forKey: Key.exercise)
         isLongBreak = !isExercise && every > 0 && breaksSinceLong + 1 >= every
         breakLength = isExercise ? 0 : isLongBreak ? d.integer(forKey: Key.longBreakMinutes) * 60 : d.integer(forKey: Key.breakSeconds)
+        previewRemaining = preview ? remaining : nil
         remaining = breakLength
         (title, message) = pickCopy()
         phase = .onBreak
-        pausedUntil = nil
+        if !preview { pausedUntil = nil }
         HUD.hideAlerts()
         previousApp = NSWorkspace.shared.frontmostApplication
         Overlay.show(self)
@@ -379,11 +386,13 @@ final class Scheduler {
             breakEndsAt = end
             scheduleBreakTick(at: end.addingTimeInterval(-Double(max(0, breakLength - 1))))
         }
+        guard !preview else { return }
         if d.bool(forKey: Key.soundStart) { playSound() }
         if d.bool(forKey: Key.lockOnBreak) { System.lockScreen() }
     }
 
     func endBreak(completed: Bool, sound: Bool = true) {
+        if previewRemaining != nil { return endPreview() }
         if completed {
             stats.taken += 1
             stats.takenSeconds += isExercise ? remaining : breakLength
@@ -398,6 +407,14 @@ final class Scheduler {
         restart()
     }
 
+    /// Closes a preview break without counting it or moving the schedule.
+    private func endPreview() {
+        guard let saved = previewRemaining else { return }
+        previewRemaining = nil
+        leaveBreak()
+        remaining = saved
+    }
+
     private func leaveBreak() {
         breakTimer?.invalidate()
         breakTimer = nil
@@ -409,6 +426,7 @@ final class Scheduler {
 
     /// Push the upcoming (or current) break back. Uses one of today's snoozes.
     func snooze(minutes: Int) {
+        if previewRemaining != nil { return endPreview() }
         guard snoozesLeft > 0 else { return }
         stats.snoozed += 1
         save()

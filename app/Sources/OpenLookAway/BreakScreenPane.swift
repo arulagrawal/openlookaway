@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Break Screen settings: one prominent live miniature above calm, grouped controls. Every setting updates the
-/// miniature immediately, and clicking the miniature or play button starts a real break.
+/// miniature immediately, and clicking the miniature or play button shows a preview break that leaves the timer alone.
 struct BreakScreenPane: View {
     @AppStorage(Key.windowBlur) private var windowBlur = 0.65
     @AppStorage(Key.backgroundOpacity) private var backgroundOpacity = 0.20
@@ -66,15 +66,15 @@ struct BreakScreenPane: View {
         VStack(alignment: .leading, spacing: 12) {
             CardHeader(
                 title: "Break Screen",
-                blurb: "Full-screen overlay that softens your desktop while you rest your eyes. Click the preview to test it.",
-                play: { Scheduler.shared.startBreak() }
+                blurb: "Full-screen overlay that softens your desktop while you rest your eyes. Click the preview to test it without touching your timer.",
+                play: { Scheduler.shared.startBreak(preview: true) }
             ) {
                 Text("Previewing \(dark ? "dark" : "light")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            PreviewFrame(action: { Scheduler.shared.startBreak() }) {
+            PreviewFrame(action: { Scheduler.shared.startBreak(preview: true) }) {
                 BreakPreview(dark: dark, message: sampleMessage)
             }
 
