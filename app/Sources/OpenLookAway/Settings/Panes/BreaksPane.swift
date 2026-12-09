@@ -26,7 +26,20 @@ struct BreaksPane: View {
 
     var body: some View {
         Form {
-            CardSection { header }
+            CardSection {
+                header
+            } footer: {
+                VStack(spacing: 16) {
+                    Divider()
+                    Picker("Break category", selection: $tab) {
+                        ForEach(BreakTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                .padding(.top, 6)
+            }
             switch tab {
             case .schedule: ScheduleTab()
             case .rules: RulesTab()
@@ -36,7 +49,6 @@ struct BreaksPane: View {
             }
         }
         .formStyle(.grouped)
-        .background(BreakCategoryAccessory(tab: $tab))
     }
 
     private var header: some View {
@@ -87,60 +99,6 @@ struct BreaksPane: View {
 
     private var rules: String {
         "\(["Casual", "Balanced", "Hardcore"][min(max(mode, 0), 2)]) · \(snoozes) snooze\(snoozes == 1 ? "" : "s") a day"
-    }
-}
-
-/// A Settings-scene toolbar gets its own row. A trailing title-bar accessory shares the existing title row.
-private struct BreakCategoryAccessory: NSViewRepresentable {
-    @Binding var tab: BreakTab
-
-    final class Anchor: NSView {
-        let accessory = NSTitlebarAccessoryViewController()
-        let categories = NSSegmentedControl(labels: BreakTab.allCases.map(\.rawValue), trackingMode: .selectOne, target: nil, action: nil)
-        var selection: Binding<BreakTab>?
-
-        @objc func selectCategory() {
-            let index = categories.selectedSegment
-            guard BreakTab.allCases.indices.contains(index) else { return }
-            selection?.wrappedValue = BreakTab.allCases[index]
-        }
-
-        override func viewWillMove(toWindow newWindow: NSWindow?) {
-            if window !== newWindow { accessory.removeFromParent() }
-            super.viewWillMove(toWindow: newWindow)
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            window?.addTitlebarAccessoryViewController(accessory)
-        }
-    }
-
-    func makeNSView(context: Context) -> Anchor {
-        let anchor = Anchor()
-        let control = anchor.categories
-        control.target = anchor
-        control.action = #selector(Anchor.selectCategory)
-        control.segmentDistribution = .fit
-        control.segmentStyle = .texturedRounded
-        #if compiler(>=6.4)
-        if #available(macOS 27, *) { control.role = .tabs }
-        #endif
-        control.selectedSegmentBezelColor = .systemGray
-        control.setAccessibilityLabel("Break category")
-        control.sizeToFit()
-        let inset = NSView(frame: NSRect(x: 0, y: 0, width: control.frame.width + 12, height: control.frame.height))
-        inset.addSubview(control)
-        anchor.accessory.layoutAttribute = .right
-        anchor.accessory.view = inset
-        return anchor
-    }
-
-    func updateNSView(_ anchor: Anchor, context: Context) {
-        anchor.selection = $tab
-        if let index = BreakTab.allCases.firstIndex(of: tab) {
-            anchor.categories.selectedSegment = index
-        }
     }
 }
 
