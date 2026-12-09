@@ -10,29 +10,19 @@ struct WellnessPane: View {
     }
 
     var body: some View {
-        Section {
-        } header: {
+        CardSection(footnote: "A small animated nudge appears for a few seconds, then gets out of your way. Click a preview to see it on your screen.") {
             HStack(alignment: .top, spacing: 16) {
                 NudgeCard(kind: .posture)
                 NudgeCard(kind: .blink)
             }
-            .font(.body)
-        } footer: {
-            Footnote("A small animated nudge appears for a few seconds, then gets out of your way. Click a preview to see it on your screen.")
         }
-        Section {
-        } header: {
+        CardSection(footnote: "Up to \(CustomReminder.limit). A sticky reminder stays until you press Done, and shrinks to a small orb if another reminder appears.") {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Custom Reminders").font(.headline)
-                        Text("Remind yourself of anything, in your own words.").font(.callout).foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                CardHeader(title: "Custom Reminders", blurb: "Remind yourself of anything, in your own words.") {
                     if !reminders.wrappedValue.isEmpty { addButton }
                 }
                 if reminders.wrappedValue.isEmpty {
-                    EmptyReminders(add: add)
+                    EmptyCard(title: "Create a reminder", action: add)
                 } else {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: 2),
                               alignment: .leading, spacing: 24) {
@@ -42,9 +32,6 @@ struct WellnessPane: View {
                     }
                 }
             }
-            .font(.body)
-        } footer: {
-            Footnote("Up to \(CustomReminder.limit). A sticky reminder stays until you press Done, and shrinks to a small orb if another reminder appears.")
         }
     }
 
@@ -55,29 +42,6 @@ struct WellnessPane: View {
     }
 
     private func add() { reminders.wrappedValue.append(CustomReminder()) }
-}
-
-/// Shown before the first reminder exists: a miniature screen waiting for one.
-private struct EmptyReminders: View {
-    let add: () -> Void
-
-    var body: some View {
-        Button(action: add) {
-            VStack(spacing: 8) {
-                Image(systemName: "plus").font(.system(size: 20, weight: .semibold))
-                    .frame(width: 44, height: 44)
-                    .background(.background, in: Circle())
-                    .overlay(Circle().strokeBorder(.primary.opacity(0.12)))
-                Text("Create a reminder").font(.callout.weight(.medium))
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 28)
-            .background(.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.15), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
 }
 
 /// One wellness nudge: a live preview at its chosen spot, which plays the nudge for real when clicked, over its settings.
@@ -127,9 +91,7 @@ private struct NudgeCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             PreviewWindow(item: .nudge(kind, spot)) { HUD.nudge(kind) }
             ControlBox {
-                ControlRow("Enabled") {
-                    Toggle("Enabled", isOn: enabled).toggleStyle(.switch).controlSize(.small).labelsHidden().tint(.brandPink)
-                }
+                ToggleRow("Enabled", isOn: enabled)
                 Divider()
                 ControlRow("Show every") {
                     Picker("Show every", selection: interval) {
@@ -203,9 +165,7 @@ private struct ReminderCard: View {
                     .onChange(of: reminder.sound) { _, name in if let name { Scheduler.shared.playSound(name) } }
                 }
                 Divider()
-                ControlRow("Stay until Done") {
-                    Toggle("Stay until Done", isOn: $reminder.sticky).toggleStyle(.switch).controlSize(.small).labelsHidden().tint(.brandPink)
-                }
+                ToggleRow("Stay until Done", isOn: $reminder.sticky)
                 Divider()
                 ControlRow("Position") { SpotGrid(selection: $reminder.spot) }
             }
@@ -213,8 +173,6 @@ private struct ReminderCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
-
-// MARK: - Card parts
 
 /// The reminder icons as tiles, five to a row. Picking one closes the popover.
 private struct IconChoices: View {
@@ -239,110 +197,28 @@ private struct IconChoices: View {
     }
 }
 
-private struct PlayButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) { Image(systemName: "play.circle").font(.system(size: 15)) }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Show it on your screen")
-    }
-}
-
-/// The miniature screen, outlined in pink on hover. A click shows the real thing on screen.
-private struct PreviewWindow: View {
-    let item: StagePreview.Item
-    let action: () -> Void
-    @ViewState private var hovering = false
-
-    var body: some View {
-        StagePreview(item: item)
-            .aspectRatio(StagePreviewView.aspect, contentMode: .fit)
-            .overlay(RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(hovering ? Color.brandPink : .primary.opacity(0.12), lineWidth: hovering ? 2 : 1))
-            .contentShape(Rectangle())
-            .onTapGesture(perform: action)
-            .onHover { hovering = $0 }
-            .animation(.easeOut(duration: 0.12), value: hovering)
-            .help("Click to show it on your screen")
-    }
-}
-
-/// A grouped box of control rows, like a form section, for use inside a card.
-private struct ControlBox<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(spacing: 0) { content }
-            .padding(.horizontal, 12)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.08), lineWidth: 1))
-    }
-}
-
-private struct ControlRow<Control: View>: View {
-    let title: String
-    @ViewBuilder var control: Control
-
-    init(_ title: String, @ViewBuilder control: () -> Control) {
-        self.title = title
-        self.control = control()
-    }
-
-    var body: some View {
-        HStack(alignment: .center) {
-            Text(title).lineLimit(1)
-            Spacer(minLength: 8)
-            control
-        }
-        .padding(.vertical, 7)
-    }
-}
-
 /// Nine dots on a little brand-coloured screen. The ringed one is where the nudge or reminder appears.
 private struct SpotGrid: View {
     @Binding var selection: ScreenSpot
-    @ViewState private var hovered: ScreenSpot?
 
     var body: some View {
-        Grid(horizontalSpacing: 0, verticalSpacing: 0) {
-            ForEach(0..<3, id: \.self) { row in
-                GridRow {
-                    ForEach(0..<3, id: \.self) { col in dot(ScreenSpot(rawValue: row * 3 + col) ?? .center) }
+        SpotScreen(size: CGSize(width: 96, height: 60)) {
+            Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+                ForEach(0..<3, id: \.self) { row in
+                    GridRow {
+                        ForEach(0..<3, id: \.self) { col in
+                            let s = ScreenSpot(rawValue: row * 3 + col) ?? .center
+                            SpotButton(name: s.name, selected: s == selection) { selection = s }
+                        }
+                    }
                 }
             }
         }
-        .padding(3)
-        .frame(width: 96, height: 60)
-        .background(LinearGradient(colors: [.brandPink, .brandOrange], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
         .animation(.spring(duration: 0.25), value: selection)
-        .animation(.easeOut(duration: 0.12), value: hovered)
-    }
-
-    private func dot(_ s: ScreenSpot) -> some View {
-        let on = s == selection, hover = hovered == s
-        return Button { selection = s } label: {
-            ZStack {
-                Circle()
-                    .fill(.white.opacity(on ? 1 : hover ? 0.8 : 0.45))
-                    .frame(width: on ? 14 : hover ? 11 : 9)
-                    .shadow(color: .black.opacity(on ? 0.25 : 0), radius: 2, y: 1)
-                Circle().fill(Color.brandPink).frame(width: on ? 6 : 0)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 ? s : (hovered == s ? nil : hovered) }
-        .accessibilityLabel(s.name)
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
-private extension ScreenSpot {
+extension ScreenSpot {
     var name: String {
         ["Top left", "Top", "Top right", "Left", "Center", "Right", "Bottom left", "Bottom", "Bottom right"][rawValue]
     }
