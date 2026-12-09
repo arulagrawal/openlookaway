@@ -41,7 +41,7 @@ struct CardHeader<Trailing: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text(title).font(.headline)
+                Text(title).font(.headline).foregroundStyle(.primary)
                 if let play { PlayButton(action: play) }
                 Spacer(minLength: 8)
                 trailing
@@ -275,5 +275,30 @@ struct SpotButton: View {
         .animation(.easeOut(duration: 0.12), value: hovering)
         .accessibilityLabel(name)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A volume slider between the SF Symbols speakers, like the volume sliders in System Settings › Sound.
+/// `release` runs when the knob is let go, to play the sound at its new level.
+struct VolumeSlider: View {
+    @Binding var value: Double
+    var width: CGFloat = 96
+    var release: () -> Void = {}
+
+    var body: some View {
+        Slider(value: $value, in: 0...1) {
+            Text("Volume")
+        } minimumValueLabel: {
+            Image(systemName: "speaker.fill")
+        } maximumValueLabel: {
+            Image(systemName: "speaker.wave.3.fill")
+        } onEditingChanged: { editing in
+            if !editing { release() }
+        }
+        .labelsHidden()
+        .imageScale(.small)
+        .foregroundStyle(.secondary)
+        .tint(.brandPink)
+        .frame(width: width + 44)
     }
 }

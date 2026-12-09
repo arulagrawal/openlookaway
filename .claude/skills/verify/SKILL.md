@@ -35,7 +35,7 @@ $S launch <light|dark> "<Settings pane>" [-showReminders YES] [-showNudge postur
 
 `launch` copies `dist/OpenLookAway.app` to `/tmp/openlookaway-verify/OLATest.app` under bundle ID `com.yoelgal.openlookaway.test`, with the executable renamed to `OLATest`, and starts it. Ready means `launch` printed a pid and the surface you asked for is on screen (it waits about 3 seconds).
 
-Panes: `General`, `Screen Breaks`, `Smart Pause`, `Wellness Reminders`, `Alerts / Nudges`, `Sounds`, `Break Screen`, `About`.
+Panes: `General`, `Breaks`, `Pre-Break Alerts`, `Smart Pause`, `Reminders`, `About`. Breaks has tabs in the window toolbar; open one with `-breaksTab Schedule|Rules|Look|Text|Sound`. Old pane names still resolve (`Break Screen` opens Breaks › Look).
 
 Why a copy: the real app shares the bundle ID `com.yoelgal.openlookaway`, so a plain launch would write test settings into the user's real preferences, and the user's own running app would start firing your test reminders. `make install` runs `pkill -x OpenLookAway`, which is also why the copy has its own executable name. Never run the real `dist` app or touch process 'OpenLookAway'.
 

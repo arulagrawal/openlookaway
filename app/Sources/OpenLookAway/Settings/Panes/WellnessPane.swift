@@ -162,8 +162,11 @@ private struct ReminderCard: View {
                     }
                     .labelsHidden()
                     .fixedSize()
-                    .onChange(of: reminder.sound) { _, name in if let name { Scheduler.shared.playSound(name) } }
+                    .onChange(of: reminder.sound) { play() }
                 }
+                Divider()
+                ControlRow("Volume") { VolumeSlider(value: $reminder.soundLevel, release: play) }
+                    .disabled(reminder.sound == nil)
                 Divider()
                 ToggleRow("Stay until Done", isOn: $reminder.sticky)
                 Divider()
@@ -171,6 +174,12 @@ private struct ReminderCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension ReminderCard {
+    private func play() {
+        if let name = reminder.sound { Scheduler.shared.playSound(name, level: reminder.soundLevel) }
     }
 }
 

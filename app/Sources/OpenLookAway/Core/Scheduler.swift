@@ -33,6 +33,8 @@ enum Key {
     static let soundStart = "soundStart"
     static let soundEnd = "soundEnd"
     static let soundName = "soundName"
+    static let soundLevel = "soundLevel"          // break sounds, as a share of volume
+    static let headsUpLevel = "headsUpLevel"      // heads-up chime, as a share of volume
     static let volume = "volume"
     static let showBreakClock = "showBreakClock"
     static let rollingBreakDigits = "rollingBreakDigits" // animated countdown; redraws the break screen every frame
@@ -58,7 +60,7 @@ enum Key {
         idleResetMinutes: 5, pauseForCalls: true, pauseForVideo: false, ignoreBrowserVideo: false, ignoredVideoApps: ["com.vorssaint.utils"], pauseForFullscreen: false,
         blinkMinutes: 0, postureMinutes: 30, customReminders: "[]",
         blinkSpot: ScreenSpot.center.rawValue, postureSpot: ScreenSpot.center.rawValue, blinkLastMinutes: 20, postureLastMinutes: 30,
-        soundStart: false, soundEnd: true, soundName: "Glass", volume: 0.7,
+        soundStart: false, soundEnd: true, soundName: "Glass", volume: 0.7, soundLevel: 1.0, headsUpLevel: 1.0,
         showBreakClock: true, rollingBreakDigits: false, showWindowsBehindBreak: true, windowBlur: 0.65, backgroundOpacity: 0.20, wallpaperSigma: 60.0,
         background: 0, customImage: "", customMessages: "", showTimerInMenuBar: true,
         // Dictation apps keep the mic warm; they aren't calls.
@@ -387,7 +389,7 @@ final class Scheduler {
             scheduleBreakTick(at: end.addingTimeInterval(-Double(max(0, breakLength - 1))))
         }
         guard !preview else { return }
-        if d.bool(forKey: Key.soundStart) { playSound() }
+        if d.bool(forKey: Key.soundStart) { playSound(level: d.double(forKey: Key.soundLevel)) }
         if d.bool(forKey: Key.lockOnBreak) { System.lockScreen() }
     }
 
@@ -403,7 +405,7 @@ final class Scheduler {
         save()
         leaveBreak()
         // Start the fade before the sound: waking the audio device can stall the main thread.
-        if completed, sound, d.bool(forKey: Key.soundEnd) { playSound() }
+        if completed, sound, d.bool(forKey: Key.soundEnd) { playSound(level: d.double(forKey: Key.soundLevel)) }
         restart()
     }
 
@@ -486,9 +488,10 @@ final class Scheduler {
         HUD.hideAlerts()
     }
 
-    func playSound(_ name: String? = nil) {
+    /// Plays `name`, or the break sound, at `level` times the volume in General.
+    func playSound(_ name: String? = nil, level: Double = 1) {
         guard let s = Sounds.sound(name ?? d.string(forKey: Key.soundName) ?? "Glass") else { return }
-        s.volume = d.float(forKey: Key.volume)
+        s.volume = d.float(forKey: Key.volume) * Float(level)
         s.play()
     }
 

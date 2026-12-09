@@ -13,8 +13,8 @@ enum Snapshots {
     /// capture can see.
     private(set) static var active = false
 
-    /// Tall enough for each live-preview pane to show whole: Break Screen is the longest.
-    private static func tall(_ pane: Pane) -> Double { pane == .breakScreen ? 1160 : 960 }
+    /// Tall enough for each live-preview pane to show whole: Breaks on its Look tab is the longest.
+    private static func tall(_ pane: Pane) -> Double { pane == .breaks ? 1100 : 960 }
 
     @discardableResult
     static func runIfRequested() -> Bool {
@@ -46,11 +46,17 @@ enum Snapshots {
         for (tab, name) in [(0, "panel-now"), (1, "panel-stats")] {
             save(PanelChrome(tab: tab, s: s).frame(maxWidth: .infinity, maxHeight: .infinity).background { wall }, size: CGSize(width: 400, height: tab == 0 ? 470 : 640), to: dir, name)
         }
-        for pane in Pane.allCases {
+        for pane in Pane.allCases where pane != .breaks {
             UserDefaults.standard.set(pane.rawValue, forKey: "settingsPane")
             save(SettingsView(), size: CGSize(width: 780, height: 600), to: dir, "settings-\(slug(pane))")
         }
-        for pane in [Pane.wellness, .alerts, .breakScreen] {
+        UserDefaults.standard.set(Pane.breaks.rawValue, forKey: "settingsPane")
+        for tab in BreakTab.allCases {
+            UserDefaults.standard.set(tab.rawValue, forKey: "breaksTab")
+            save(SettingsView(), size: CGSize(width: 780, height: 600), to: dir, "settings-breaks-\(tab.rawValue.lowercased())")
+        }
+        UserDefaults.standard.set(BreakTab.look.rawValue, forKey: "breaksTab")
+        for pane in [Pane.reminders, .preBreakAlerts, .breaks] {
             UserDefaults.standard.set(pane.rawValue, forKey: "settingsPane")
             for (scheme, suffix) in [(ColorScheme.dark, "dark"), (.light, "light")] {
                 save(SettingsView(), size: CGSize(width: 780, height: tall(pane)), to: dir, "settings-\(slug(pane))-\(suffix)", scheme: scheme)
@@ -61,7 +67,7 @@ enum Snapshots {
     }
 
     private static func slug(_ pane: Pane) -> String {
-        pane.rawValue.lowercased().replacingOccurrences(of: " / ", with: "-").replacingOccurrences(of: " ", with: "-")
+        pane.rawValue.lowercased().replacingOccurrences(of: " ", with: "-")
     }
 
     private struct PanelChrome: View {

@@ -2,11 +2,12 @@ import SwiftUI
 
 /// The two alerts before a break, each a card with a live Metal miniature beside its settings: the heads-up pill under
 /// the menu bar, and the countdown that follows the pointer for the last five seconds.
-struct AlertsPane: View {
+struct PreBreakAlertsPane: View {
     @AppStorage(Key.alertPosition) private var position = 1
     @AppStorage(Key.headsUpLead) private var lead = 60
     @AppStorage(Key.headsUpVisible) private var visible = 8
     @AppStorage(Key.headsUpSound) private var chime = ""
+    @AppStorage(Key.headsUpLevel) private var chimeLevel = 1.0
     @AppStorage(Key.floatingCountdown) private var floating = true
 
     var body: some View {
@@ -22,7 +23,7 @@ struct AlertsPane: View {
 
     private var headsUp: some View {
         VStack(alignment: .leading, spacing: 10) {
-            CardHeader("Heads-up", blurb: "A glass pill under the menu bar counts down to your next break.",
+            CardHeader("Menu Bar Pill", blurb: "A glass pill under the menu bar counts down to your next break.",
                        play: { HUD.headsUp(Scheduler.shared) })
             HStack(alignment: .top, spacing: 16) {
                 PreviewWindow(item: .headsUp(position: position, lead: lead, visible: visible),
@@ -56,8 +57,11 @@ struct AlertsPane: View {
                         .labelsHidden()
                         .fixedSize()
                         .disabled(lead == 0)
-                        .onChange(of: chime) { if !chime.isEmpty { Scheduler.shared.playSound(chime) } }
+                        .onChange(of: chime) { playChime() }
                     }
+                    Divider()
+                    ControlRow("Volume") { VolumeSlider(value: $chimeLevel, release: playChime) }
+                        .disabled(lead == 0 || chime.isEmpty)
                     Divider()
                     ControlRow("Position") { TopSpotPicker(selection: $position, disabled: lead == 0) }
                 }
@@ -65,6 +69,10 @@ struct AlertsPane: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func playChime() {
+        if !chime.isEmpty { Scheduler.shared.playSound(chime, level: chimeLevel) }
     }
 
     // MARK: Cursor countdown

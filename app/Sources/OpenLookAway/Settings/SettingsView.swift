@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 
 enum Pane: String, CaseIterable, Identifiable {
     case general = "General"
-    case breaks = "Screen Breaks", smartPause = "Smart Pause", wellness = "Wellness Reminders"
-    case alerts = "Alerts / Nudges", sounds = "Sounds", breakScreen = "Break Screen"
+    case breaks = "Breaks", preBreakAlerts = "Pre-Break Alerts", smartPause = "Smart Pause"
+    case reminders = "Reminders"
     case about = "About"
 
     var id: Self { self }
@@ -14,12 +14,23 @@ enum Pane: String, CaseIterable, Identifiable {
         switch self {
         case .general: Tile(symbol: "gearshape.fill", colors: [Color(red: 0.55, green: 0.36, blue: 0.96), .brandPink])
         case .breaks: Tile(symbol: "eye.fill")
+        case .preBreakAlerts: Tile(symbol: "timer", colors: [Color(red: 0.95, green: 0.33, blue: 0.55), Color(red: 0.98, green: 0.45, blue: 0.45)])
         case .smartPause: Tile(symbol: "pause.fill")
-        case .wellness: Tile(symbol: "heart.fill")
-        case .alerts: Tile(symbol: "bell.fill", colors: [Color(red: 0.95, green: 0.33, blue: 0.55), Color(red: 0.98, green: 0.45, blue: 0.45)])
-        case .sounds: Tile(symbol: "speaker.wave.2.fill", colors: [Color(red: 0.96, green: 0.30, blue: 0.35), .brandOrange])
-        case .breakScreen: Tile(symbol: "paintbrush.pointed.fill", colors: [.brandOrange, Color(red: 0.96, green: 0.45, blue: 0.25)])
+        case .reminders: Tile(symbol: "heart.fill")
         case .about: Tile(symbol: "info", colors: [Color(red: 0.98, green: 0.78, blue: 0.25), Color(red: 0.95, green: 0.60, blue: 0.15)])
+        }
+    }
+
+    /// The pane, and the Breaks tab, for a stored or `-settingsPane` name. Names from before the reorganisation still
+    /// work, so a saved pane and old scripts land in the right place.
+    static func resolve(_ name: String) -> (Pane, BreakTab?) {
+        switch name {
+        case "Screen Breaks": (.breaks, .schedule)
+        case "Break Screen": (.breaks, .look)
+        case "Sounds": (.breaks, .sound)
+        case "Alerts / Nudges": (.preBreakAlerts, nil)
+        case "Wellness Reminders": (.reminders, nil)
+        default: (Pane(rawValue: name) ?? .breaks, nil)
         }
     }
 }
@@ -28,15 +39,18 @@ enum Pane: String, CaseIterable, Identifiable {
 /// the system's own materials, so light and dark mode come from macOS.
 struct SettingsView: View {
     /// Remembers the last pane. `-settingsPane "Smart Pause"` on the command line opens a given one.
-    @AppStorage("settingsPane") private var pane: Pane = .breaks
+    @AppStorage("settingsPane") private var stored = Pane.breaks.rawValue
+    @AppStorage("breaksTab") private var breaksTab = BreakTab.schedule
+
+    private var pane: Pane { Pane.resolve(stored).0 }
 
     var body: some View {
         NavigationSplitView {
-            List(selection: Binding(get: { pane }, set: { if let p = $0 { pane = p } })) {
+            List(selection: Binding(get: { pane }, set: { if let p = $0 { stored = p.rawValue } })) {
                 Section { rows([.general]) }
-                Section("Focus & Wellbeing") { rows([.breaks, .smartPause, .wellness]) }
-                Section("Behavior & Feedback") { rows([.alerts, .sounds, .breakScreen]) }
-                Section("OpenLookAway") { rows([.about]) }
+                Section { rows([.breaks, .preBreakAlerts, .smartPause]) }
+                Section { rows([.reminders]) }
+                Section { rows([.about]) }
             }
             .toolbar(removing: .sidebarToggle)
             .navigationSplitViewColumnWidth(215)
@@ -46,6 +60,12 @@ struct SettingsView: View {
                 .navigationTitle(pane.rawValue)
         }
         .frame(minWidth: 720, minHeight: 480)
+        .onAppear {
+            // An old name opens its new home once, then is saved as the new name so the tab isn't forced again.
+            let (resolved, tab) = Pane.resolve(stored)
+            if let tab { breaksTab = tab }
+            if stored != resolved.rawValue { stored = resolved.rawValue }
+        }
     }
 
     private func rows(_ panes: [Pane]) -> some View {
@@ -65,11 +85,9 @@ struct SettingsView: View {
         switch p {
         case .general: GeneralPane()
         case .breaks: BreaksPane()
+        case .preBreakAlerts: PreBreakAlertsPane()
         case .smartPause: SmartPausePane()
-        case .wellness: WellnessPane()
-        case .alerts: AlertsPane()
-        case .sounds: SoundsPane()
-        case .breakScreen: BreakScreenPane()
+        case .reminders: WellnessPane()
         case .about: AboutPane()
         }
     }
@@ -79,6 +97,7 @@ struct SettingsView: View {
 
 private struct GeneralPane: View {
     @AppStorage(Key.showTimerInMenuBar) private var showTimer = true
+    @AppStorage(Key.volume) private var volume = 0.7
     @ViewState private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -91,83 +110,16 @@ private struct GeneralPane: View {
         }
         .tint(.brandPink)
         Section {
+            LabeledContent("Volume") { VolumeSlider(value: $volume, width: 160) { Scheduler.shared.playSound() } }
+        } header: {
+            Text("Sound")
+        } footer: {
+            Footnote("The loudest any OpenLookAway sound can play. Break sounds, the heads-up chime and each reminder have their own Volume, to play quieter than this.")
+        }
+        Section {
             LabeledContent("Updates") {
                 Button("Check for Updates…") { Updater.shared.checkInteractively() }
             }
-        }
-    }
-}
-
-private struct BreaksPane: View {
-    @AppStorage(Key.workMinutes) private var workMinutes = 20
-    @AppStorage(Key.breakSeconds) private var breakSeconds = 20
-    @AppStorage(Key.longBreakEvery) private var longBreakEvery = 3
-    @AppStorage(Key.longBreakMinutes) private var longBreakMinutes = 5
-    @AppStorage(Key.breakMode) private var mode = 0
-    @AppStorage(Key.snoozesPerDay) private var snoozes = 3
-    @AppStorage(Key.escAction) private var escAction = 0
-    @AppStorage(Key.lockOnBreak) private var lockOnBreak = false
-    @AppStorage(Key.exercise) private var exercise = false
-    @AppStorage(Key.exerciseName) private var exerciseName = "pull-ups"
-
-    var body: some View {
-        Section("General") {
-            Picker("Show breaks every", selection: $workMinutes) {
-                ForEach([10, 15, 20, 25, 30, 40, 45, 50, 60, 90], id: \.self) { Text("\($0) minutes").tag($0) }
-            }
-            .onChange(of: workMinutes) { Scheduler.shared.restart() }
-            Picker("Break duration", selection: $breakSeconds) {
-                ForEach([10, 20, 30, 45, 60, 90, 120, 180, 300], id: \.self) { Text($0 < 60 ? "\($0) seconds" : "\($0 / 60) min\($0 % 60 > 0 ? " \($0 % 60) sec" : "")").tag($0) }
-            }
-            Picker("Long breaks", selection: $longBreakEvery) {
-                Text("Off").tag(0)
-                ForEach(2...6, id: \.self) { Text("Every \($0)\(["", "", "nd", "rd", "th", "th", "th"][$0]) break").tag($0) }
-            }
-            if longBreakEvery > 0 {
-                Picker("Long break duration", selection: $longBreakMinutes) {
-                    ForEach([2, 3, 5, 10, 15], id: \.self) { Text("\($0) minutes").tag($0) }
-                }
-            }
-        }
-        Section {
-            Toggle("Exercise instead of resting", isOn: $exercise).tint(.brandPink)
-            if exercise { TextField("Exercise", text: $exerciseName, prompt: Text("pull-ups")) }
-        } footer: {
-            Footnote("Breaks turn orange and wait for you to finish your reps. There's no timer; click Done when you're back.")
-        }
-        Section("Break enforcement") {
-            ChoiceCards(selection: $mode, options: [
-                .init(tag: 0, title: "Casual", subtitle: "Skip anytime", preview: AnyView(SkipPreview(symbol: "chevron.forward.2"))),
-                .init(tag: 1, title: "Balanced", subtitle: "Skip after a pause", preview: AnyView(SkipPreview(symbol: "circle.dotted"))),
-                .init(tag: 2, title: "Hardcore", subtitle: "No skips allowed", preview: AnyView(SkipPreview(symbol: "nosign", dimmed: true))),
-            ])
-            LabeledContent("Snoozes allowed per day") {
-                Text("\(snoozes)").monospacedDigit()
-                Stepper("Snoozes allowed per day", value: $snoozes, in: 0...20).labelsHidden()
-            }
-        }
-        Section("More") {
-            Picker("Double Esc on the break screen", selection: $escAction) {
-                Text("Skips the break").tag(0)
-                Text("Snoozes for 5 minutes").tag(1)
-            }
-            Toggle("Lock my Mac when a break starts", isOn: $lockOnBreak).tint(.brandPink)
-        }
-    }
-}
-
-private struct SkipPreview: View {
-    let symbol: String
-    var dimmed = false
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(red: 0.45, green: 0.25, blue: 0.55), Color(red: 0.85, green: 0.30, blue: 0.35), Color(red: 0.95, green: 0.60, blue: 0.35)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            Label("Skip Break", systemImage: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(.white.opacity(0.22), in: Capsule())
-                .foregroundStyle(.white.opacity(dimmed ? 0.45 : 1))
         }
     }
 }
@@ -192,9 +144,9 @@ private struct SmartPausePane: View {
             Footnote("Calls are detected when any app is using your microphone. Video playback is detected when an app keeps your display awake; the timer keeps counting and an overdue break starts as soon as the video stops. Leave out web browsers to still get breaks while watching YouTube.")
         }
         .tint(.brandPink)
-        AppListSection(key: Key.ignoredMicApps, title: "Apps that never pause breaks",
+        AppListSection(key: Key.ignoredMicApps, title: "Microphone Exceptions",
                        footer: "Dictation apps keep the microphone open all the time. Add them here, or use \"Ignore\" in the menu bar panel while one is pausing breaks.")
-        AppListSection(key: Key.ignoredVideoApps, title: "Apps that aren't video",
+        AppListSection(key: Key.ignoredVideoApps, title: "Video Exceptions",
                        footer: "Keep-awake apps hold the display on without playing anything. Add them here so they don't hold breaks back or hide that you've stepped away.")
         Section {
             Picker("Count it as a break after", selection: $idleReset) {
@@ -267,33 +219,6 @@ private struct AppListSection: View {
     }
 }
 
-private struct SoundsPane: View {
-    @AppStorage(Key.soundStart) private var start = false
-    @AppStorage(Key.soundEnd) private var end = true
-    @AppStorage(Key.soundName) private var name = "Glass"
-    @AppStorage(Key.volume) private var volume = 0.7
-
-    var body: some View {
-        Section {
-            Toggle("Play a sound when the break begins", isOn: $start).tint(.brandPink)
-            Toggle("Play a sound when the break ends", isOn: $end).tint(.brandPink)
-            Picker("Sound", selection: $name) {
-                SoundChoices { $0 }
-            }
-            .onChange(of: name) { Scheduler.shared.playSound() }
-            LabeledContent("Volume") {
-                HStack {
-                    Image(systemName: "speaker.fill").foregroundStyle(.secondary)
-                    Slider(value: $volume, in: 0...1) { editing in if !editing { Scheduler.shared.playSound() } }
-                        .tint(.brandPink)
-                    Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
-                }
-                .frame(width: 220)
-            }
-        }
-    }
-}
-
 /// Menu rows for every sound in `Sounds.groups`, a divider between groups.
 struct SoundChoices<Tag: Hashable>: View {
     let tag: (String) -> Tag
@@ -328,63 +253,6 @@ private struct AboutPane: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
-        }
-    }
-}
-
-// MARK: - Picture choice cards
-
-private struct ChoiceCards: View {
-    struct Option {
-        let tag: Int
-        let title: String
-        let subtitle: String?
-        let preview: AnyView
-    }
-
-    @Binding var selection: Int
-    let options: [Option]
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ForEach(options, id: \.tag) { o in
-                Button { selection = o.tag } label: {
-                    Card(selected: selection == o.tag) {
-                        o.preview
-                            .frame(height: 70)
-                            .frame(maxWidth: .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    } caption: {
-                        Text(o.title)
-                            .font(.system(size: 12, weight: selection == o.tag ? .semibold : .regular))
-                            .foregroundStyle(selection == o.tag ? .primary : .secondary)
-                        if let s = o.subtitle { Text(s).font(.system(size: 11)).foregroundStyle(.secondary) }
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    /// Preview with a selection ring, and a faint ring on hover so it reads as clickable.
-    private struct Card<Preview: View, Caption: View>: View {
-        let selected: Bool
-        @ViewBuilder var preview: Preview
-        @ViewBuilder var caption: Caption
-        @ViewState private var hovering = false
-
-        var body: some View {
-            VStack(spacing: 6) {
-                preview
-                    .padding(2.5)
-                    .overlay(RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(selected ? Color.brandPink : .primary.opacity(hovering ? 0.25 : 0), lineWidth: 2.5))
-                caption
-            }
-            .contentShape(Rectangle())
-            .onHover { hovering = $0 }
-            .animation(.easeOut(duration: 0.12), value: hovering)
         }
     }
 }

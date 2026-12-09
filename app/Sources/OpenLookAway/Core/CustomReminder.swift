@@ -17,6 +17,8 @@ struct CustomReminder: Codable, Identifiable, Equatable {
     var minutes = 30
     /// A system sound name, or nil for silence.
     var sound: String? = "Glass"
+    /// The sound's loudness as a share of the volume in General.
+    var soundLevel = 1.0
     /// Stays on screen until dismissed, and shrinks to an orb when another reminder appears.
     var sticky = false
     var spot = ScreenSpot.center
@@ -48,6 +50,7 @@ extension CustomReminder {
         size = try c.decodeIfPresent(Size.self, forKey: .size) ?? d.size
         minutes = try c.decodeIfPresent(Int.self, forKey: .minutes) ?? d.minutes
         sound = try c.decodeIfPresent(String.self, forKey: .sound)
+        soundLevel = try c.decodeIfPresent(Double.self, forKey: .soundLevel) ?? d.soundLevel
         sticky = try c.decodeIfPresent(Bool.self, forKey: .sticky) ?? d.sticky
         spot = try c.decodeIfPresent(ScreenSpot.self, forKey: .spot) ?? d.spot
     }

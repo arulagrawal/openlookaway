@@ -1,157 +1,141 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Break Screen settings: one prominent live miniature above calm, grouped controls. Every setting updates the
-/// miniature immediately, and clicking the miniature or play button shows a preview break that leaves the timer alone.
-struct BreakScreenPane: View {
+/// Breaks › Look: what sits behind the break, and its tint in light and dark mode. Every setting updates the miniature at
+/// the top of the pane immediately.
+struct LookTab: View {
+    /// Which appearance profile the sliders edit and the miniature shows.
+    @Binding var dark: Bool
     @AppStorage(Key.windowBlur) private var windowBlur = 0.65
     @AppStorage(Key.backgroundOpacity) private var backgroundOpacity = 0.20
     @AppStorage(Key.customRadius) private var customRadius = 0.0
     @AppStorage(Key.wallpaperAlgorithm) private var wallpaperAlgorithm = ImageBlur.gaussian
     @AppStorage(Key.customAlgorithm) private var customAlgorithm = ImageBlur.gaussian
     @AppStorage(Key.wallpaperSigma) private var wallpaperSigma = 60.0
-    @AppStorage(Key.showBreakClock) private var showClock = true
-    @AppStorage(Key.rollingBreakDigits) private var rollingDigits = false
     @AppStorage(Key.showWindowsBehindBreak) private var showWindows = true
     @AppStorage(Key.background) private var background = 0
     @AppStorage(Key.customImage) private var customImage = ""
-    @AppStorage(Key.customMessages) private var stored = ""
-
-    @Environment(\.colorScheme) private var systemScheme
-    @ViewState private var messages: [String]
-    /// Which appearance profile the sliders edit and the miniature shows; nil follows macOS until picked.
-    @ViewState private var editingDark: Bool?
-    /// Index of the custom message shown in the miniature.
-    @ViewState private var shown = 0
-
-    init() {
-        _messages = ViewState(initialValue: (UserDefaults.standard.string(forKey: Key.customMessages) ?? "")
-            .split(separator: "\n").map(String.init))
-    }
-
-    private var dark: Bool { editingDark ?? (systemScheme == .dark) }
-
-    private var sampleMessage: String? {
-        let trimmed = messages.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        if trimmed.indices.contains(shown), !trimmed[shown].isEmpty { return trimmed[shown] }
-        return trimmed.first { !$0.isEmpty }
-    }
 
     var body: some View {
         CardSection {
-            heroCard
+            VStack(alignment: .leading, spacing: 10) {
+                CardHeader("Background")
+                backgroundRows
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                if background != 1 || showWindows {
-                    Footnote("Image blur softens the wallpaper or custom image. Window blur softens live windows behind the break.")
-                }
-                if rollingDigits {
-                    Footnote("Rolling digits redraw the break screen on every frame, so breaks use more battery.")
-                }
+            if background != 1 || showWindows {
+                Footnote("Image blur softens the wallpaper or custom image. Window blur softens live windows behind the break.")
             }
         }
 
         CardSection(footnote: "Breaks use the light or dark profile to match the current macOS appearance.") {
-            appearanceCard
+            VStack(alignment: .leading, spacing: 10) {
+                CardHeader(title: "Light & Dark", blurb: "Tint the break for light and dark mode. The preview above shows the profile you are editing.") {
+                    Picker("Edit appearance", selection: $dark) {
+                        Text("Light").tag(false)
+                        Text("Dark").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                ProfileRows(dark: dark).id(dark)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var backgroundRows: some View {
+        ControlBox {
+            ControlRow("Background") {
+                Picker("Background", selection: $background) {
+                    Text("Wallpaper").tag(0)
+                    Text("Gradient").tag(1)
+                    Text("Custom").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+            .onChange(of: background) { _, new in if new == 2 && customImage.isEmpty { pickImage() } }
+
+            if background == 2 {
+                Divider()
+                ControlRow("Image") {
+                    Button(customImage.isEmpty ? "Choose…" : URL(fileURLWithPath: customImage).lastPathComponent, action: pickImage)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            }
+
+            if background != 1 {
+                Divider()
+                ControlRow("Blur algorithm") {
+                    Picker("Image blur algorithm", selection: background == 0 ? $wallpaperAlgorithm : $customAlgorithm) {
+                        ForEach(ImageBlur.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                Divider()
+                BlurRadiusRow(radius: background == 0 ? $wallpaperSigma : $customRadius).id(background)
+            }
+
+            Divider()
+            ToggleRow("Show windows behind break", isOn: $showWindows)
+
+            if showWindows {
+                Divider()
+                SliderRow(title: "Window blur strength", value: $windowBlur, range: 0...1, step: 0.05, readout: percent(windowBlur))
+                Divider()
+                SliderRow(title: "Background opacity", value: $backgroundOpacity, range: 0...1, step: 0.05, readout: percent(backgroundOpacity))
+            }
+        }
+    }
+
+    private func pickImage() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        if panel.runModal() == .OK, let url = panel.url { customImage = url.path } else if customImage.isEmpty { background = 0 }
+    }
+}
+
+/// Breaks › Text: the clock and countdown on the break, and the user's own messages.
+struct TextTab: View {
+    /// Index of the custom message shown in the miniature.
+    @Binding var shown: Int
+    @AppStorage(Key.showBreakClock) private var showClock = true
+    @AppStorage(Key.rollingBreakDigits) private var rollingDigits = false
+    @AppStorage(Key.customMessages) private var stored = ""
+    @ViewState private var messages: [String]
+
+    init(shown: Binding<Int>) {
+        _shown = shown
+        _messages = ViewState(initialValue: (UserDefaults.standard.string(forKey: Key.customMessages) ?? "")
+            .split(separator: "\n").map(String.init))
+    }
+
+    var body: some View {
+        CardSection {
+            VStack(alignment: .leading, spacing: 10) {
+                CardHeader("On Screen")
+                ControlBox {
+                    ToggleRow("Show clock", isOn: $showClock)
+                    Divider()
+                    ToggleRow("Roll countdown digits", isOn: $rollingDigits)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } footer: {
+            Footnote("Rolling digits animate the countdown, which uses more battery.")
         }
 
         CardSection(footnote: "A random message is shown on each break. The eye picks the one the preview shows.") {
             messagesCard
         }
     }
-
-    // MARK: Hero preview & controls
-
-    private var heroCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            CardHeader(
-                title: "Break Screen",
-                blurb: "Full-screen overlay that softens your desktop while you rest your eyes. Click the preview to test it without touching your timer.",
-                play: { Scheduler.shared.startBreak(preview: true) }
-            ) {
-                Text("Previewing \(dark ? "dark" : "light")")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            PreviewFrame(action: { Scheduler.shared.startBreak(preview: true) }) {
-                BreakPreview(dark: dark, message: sampleMessage)
-            }
-
-            ControlBox {
-                ControlRow("Background") {
-                    Picker("Background", selection: $background) {
-                        Text("Wallpaper").tag(0)
-                        Text("Gradient").tag(1)
-                        Text("Custom").tag(2)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                }
-                .onChange(of: background) { _, new in if new == 2 && customImage.isEmpty { pickImage() } }
-
-                if background == 2 {
-                    Divider()
-                    ControlRow("Image") {
-                        Button(customImage.isEmpty ? "Choose…" : URL(fileURLWithPath: customImage).lastPathComponent, action: pickImage)
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                    }
-                }
-
-                if background != 1 {
-                    Divider()
-                    ControlRow("Blur algorithm") {
-                        Picker("Image blur algorithm", selection: background == 0 ? $wallpaperAlgorithm : $customAlgorithm) {
-                            ForEach(ImageBlur.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .fixedSize()
-                    }
-                    Divider()
-                    BlurRadiusRow(radius: background == 0 ? $wallpaperSigma : $customRadius).id(background)
-                }
-
-                Divider()
-                ToggleRow("Show windows behind break", isOn: $showWindows)
-
-                if showWindows {
-                    Divider()
-                    SliderRow(title: "Window blur strength", value: $windowBlur, range: 0...1, step: 0.05, readout: percent(windowBlur))
-                    Divider()
-                    SliderRow(title: "Background opacity", value: $backgroundOpacity, range: 0...1, step: 0.05, readout: percent(backgroundOpacity))
-                }
-
-                Divider()
-                ToggleRow("Show clock", isOn: $showClock)
-                Divider()
-                ToggleRow("Roll countdown digits", isOn: $rollingDigits)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    // MARK: Appearance profiles
-
-    private var appearanceCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            CardHeader(title: "Break Appearance", blurb: "Tint the break for light and dark mode. The preview above shows the profile you are editing.") {
-                Picker("Edit appearance", selection: Binding(get: { dark }, set: { editingDark = $0 })) {
-                    Text("Light").tag(false)
-                    Text("Dark").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-            }
-            ProfileRows(dark: dark).id(dark)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    // MARK: Custom messages
 
     private var messagesCard: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -181,8 +165,6 @@ struct BreakScreenPane: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func percent(_ v: Double) -> String { v.formatted(.percent.precision(.fractionLength(0))) }
-
     private func addMessage() {
         messages.append("Look out of the window for a moment")
         shown = messages.count - 1
@@ -196,13 +178,9 @@ struct BreakScreenPane: View {
     }
 
     private func save() { stored = messages.joined(separator: "\n") }
-
-    private func pickImage() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
-        if panel.runModal() == .OK, let url = panel.url { customImage = url.path } else if customImage.isEmpty { background = 0 }
-    }
 }
+
+private func percent(_ v: Double) -> String { v.formatted(.percent.precision(.fractionLength(0))) }
 
 // MARK: - Parts
 
@@ -220,8 +198,6 @@ private struct ProfileRows: View {
             SliderRow(title: "Black overlay", value: profile.$overlay, range: 0...1, readout: percent(profile.overlay))
         }
     }
-
-    private func percent(_ v: Double) -> String { v.formatted(.percent.precision(.fractionLength(0))) }
 }
 
 /// Whole-pixel slider plus a numeric field formatted to at most one decimal place so long fractions never overflow.

@@ -9,21 +9,21 @@
 - From the scheduler it waits rather than dropping while the heads-up or countdown is showing, while another sticky reminder is up (sticky reminders only; non-sticky ones fire and fold the open sticky pill), or when a nudge took that tick.
 
 ## How to get to it (user POV)
-Settings, Wellness Reminders, Custom Reminders. With no reminders, a dashed box offers Create a reminder. Otherwise New Reminder sits by the heading, and each reminder is a card: an icon tile (click it for the icon popover), the title (edit it in place), play and delete buttons, a miniature screen looping the real pill at its spot (clicking it shows the reminder on screen), then Show every, Size, Sound, Stay until Done and Position.
+Settings, Reminders, Custom Reminders. With no reminders, a dashed box offers Create a reminder. Otherwise New Reminder sits by the heading, and each reminder is a card: an icon tile (click it for the icon popover), the title (edit it in place), play and delete buttons, a miniature screen looping the real pill at its spot (clicking it shows the reminder on screen), then Show every, Size, Sound, Volume (greyed out when Sound is None), Stay until Done and Position.
 
 ## Driving it with verify.sh
 ```
 S=.claude/skills/verify/scripts/verify.sh
 $S build
 $S seed '[{"id":"11111111-1111-1111-1111-111111111111","title":"Drink some water","symbol":"drop.fill","size":"medium","minutes":30,"sound":"Glass","sticky":true},{"id":"22222222-2222-2222-2222-222222222222","title":"Stretch your legs","symbol":"figure.walk","size":"small","minutes":45,"sticky":false}]'
-$S launch dark "Wellness Reminders" -showReminders YES
+$S launch dark "Reminders" -showReminders YES
 $S shot sticky-center center     # right after launch: sticky pill (in the VM the check buds just after)
 sleep 4
 $S shot collapsed-top top        # ~7 s in: collapsed orb under the menu bar
 $S shot nonsticky-center center  # ~7 s in: second non-sticky pill at centre
 ```
 Scheduler path: seed with `"minutes":1`, launch without `-showReminders`, screenshot at 60 to 65 seconds.
-Editor: `launch light "Wellness Reminders"` and screenshot `full`; the seeded rows are listed under Custom Reminders.
+Editor: `launch light "Reminders"` and screenshot `full`; the seeded rows are listed under Custom Reminders.
 
 To see the ripple bend the screen, launch with `VERIFY_DIRECT=1` so the copy inherits the VM's ssh Screen Recording grant. Motion needs video, not stills: `$S guest '.claude/skills/verify/scripts/parity/record.sh <name> <seconds> site/assets/wall-blue.jpg -showReminders YES'` records the VM screen over a fixed wallpaper to the evidence folder. The LookAway 2.5 post's videos were the reference for every timing.
 

@@ -10,20 +10,20 @@
 - One item per tick, in the order blink, posture, custom reminder. Changing an interval restarts only that nudge's own clock.
 
 ## How to get to it (user POV)
-Settings, Wellness Reminders: two cards, Posture Reminder and Blink Reminder. Each has a play button by its title, a miniature screen looping the real glass nudge at the chosen spot (clicking it plays the nudge on screen), then Enabled, Show every and a Position grid. Turning Enabled off sets the minutes to 0 and remembers the interval in `postureLastMinutes` / `blinkLastMinutes`; turning it back on restores it.
+Settings, Reminders: two cards, Posture Reminder and Blink Reminder. Each has a play button by its title, a miniature screen looping the real glass nudge at the chosen spot (clicking it plays the nudge on screen), then Enabled, Show every and a Position grid. Turning Enabled off sets the minutes to 0 and remembers the interval in `postureLastMinutes` / `blinkLastMinutes`; turning it back on restores it.
 
 ## Driving it with verify.sh
 ```
-$S launch dark "Wellness Reminders" -showNudge posture; $S shot posture center
-$S launch dark "Wellness Reminders" -showNudge blink;   $S shot blink center
-$S launch dark "Wellness Reminders" -showNudge posture -postureSpot 8; $S shot posture-corner full
+$S launch dark "Reminders" -showNudge posture; $S shot posture center
+$S launch dark "Reminders" -showNudge blink;   $S shot blink center
+$S launch dark "Reminders" -showNudge posture -postureSpot 8; $S shot posture-corner full
 ```
 Shoot in the same command line as `launch`. The nudge fires 1 s after start and starts leaving 2.7 s (blink) or 3.0 s (posture) later, finishing around 4.4 to 4.7 s after launch, and `launch` itself returns after about 3 s. Expect the orb with an arrow (posture) or the mascot face (blink).
 Scheduler path: `$S guest 'defaults write com.yoelgal.openlookaway.test blinkMinutes -int 1'` before `launch` (without `-showNudge`). Shoot `center` once a second from about 59 s after launch; the blink lasts about 3 s.
 
 ## Gotchas
 - `-showNudge` ignores anything other than `posture` or `blink`.
-- The nudge settings are in Wellness Reminders, not Alerts / Nudges. That pane is for the heads-up.
+- The nudge settings are in Reminders, not Pre-Break Alerts. That pane is for the heads-up.
 - The play buttons and preview clicks are skipped silently while a heads-up or countdown is up.
 - The miniature previews only animate while the Settings window is visible and the cards are scrolled into view.
 - A preview loop lasts about 6 s, and one `shot` takes about 40 ms, so a back-to-back burst covers a quarter second and can miss the orb entirely. Space shots with `sleep 0.5` across a whole loop before concluding a preview is empty.

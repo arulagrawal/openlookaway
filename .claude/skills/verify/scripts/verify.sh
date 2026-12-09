@@ -118,7 +118,7 @@ case "$cmd" in
   guest)
     guest "$*" ;;
   launch)
-    appearance=${1:-light}; pane=${2:-Sounds}; shift $(( $# >= 2 ? 2 : $# ))
+    appearance=${1:-light}; pane=${2:-Breaks}; shift $(( $# >= 2 ? 2 : $# ))
     for p in $(pids); do kill "$p"; done; sleep 1
     rm -rf "$APP"; ditto "$ROOT/dist/OpenLookAway.app" "$APP"
     # A separate bundle ID keeps the test defaults away from the real app, and a separate executable name

@@ -7,10 +7,10 @@
 - Exercise breaks tint the screen orange, have no countdown, show a prominent Done button, and label the skip button "Skip" instead of "Skip Break".
 
 ## How to get to it (user POV)
-It starts when the work timer ends, or from Take a break now (menu panel) or Preview break screen (Settings, Break Screen).
+It starts when the work timer ends, or from Take a break now (menu panel) or Preview Break (Settings, Breaks).
 
 ## Driving it with verify.sh
-`$S launch light "Break Screen" -showBreak YES`, then `$S shot break full`. Expect the title, a 00:19-ish timer, glass Skip Break and Lock Screen, "3 snoozes left today" and "Press Esc twice to skip". Repeat with `dark`. The break ends itself after its length. Hardcore: `$S guest 'defaults write com.yoelgal.openlookaway.test breakMode -int 2'` before launch; expect Lock Screen and "3 snoozes left today", with Skip Break and the Esc hint hidden.
+`$S launch light "Breaks" -showBreak YES`, then `$S shot break full`. Expect the title, a 00:19-ish timer, glass Skip Break and Lock Screen, "3 snoozes left today" and "Press Esc twice to skip". Repeat with `dark`. The break ends itself after its length. Hardcore: `$S guest 'defaults write com.yoelgal.openlookaway.test breakMode -int 2'` before launch; expect Lock Screen and "3 snoozes left today", with Skip Break and the Esc hint hidden.
 
 ## Gotchas
 - `$S cleanup` ends the break by killing the copy, not through the app, so it records nothing.
