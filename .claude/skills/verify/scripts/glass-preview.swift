@@ -408,7 +408,7 @@ func run() throws {
         shaderSource = try String(contentsOfFile: shaderPath, encoding: .utf8)
         defaultTitle = URL(fileURLWithPath: shaderPath).deletingLastPathComponent().lastPathComponent
     } else {
-        let livePath = URL(fileURLWithPath: repoRoot).appendingPathComponent("app/Sources/OpenLookAway/Glass.swift").path
+        let livePath = URL(fileURLWithPath: repoRoot).appendingPathComponent("app/Sources/OpenLookAway/Glass/Glass.swift").path
         shaderSource = try extractLiveShader(from: livePath)
         defaultTitle = "Live Glass.swift"
     }

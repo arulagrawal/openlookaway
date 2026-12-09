@@ -14,7 +14,7 @@ Compile the binary once inside `/tmp/openlookaway-verify/glass-preview`. If you 
 
 ## Render the live shader
 
-Metal GPU access (`MTLCreateSystemDefaultDevice()`) requires running outside a GPU-restricted sandbox. When `--shader` is omitted, the harness extracts `GlassRenderer.shader` directly from `app/Sources/OpenLookAway/Glass.swift`.
+Metal GPU access (`MTLCreateSystemDefaultDevice()`) requires running outside a GPU-restricted sandbox. When `--shader` is omitted, the harness extracts `GlassRenderer.shader` directly from `app/Sources/OpenLookAway/Glass/Glass.swift`.
 
 ```bash
 /tmp/openlookaway-verify/glass-preview --repo . --out /tmp/openlookaway-verify/evidence/glass-light.png
@@ -40,7 +40,7 @@ Write candidate shaders and ink overrides to an isolated directory under `/tmp` 
 	--out /tmp/glass-proto/preview.png
 ```
 
-`ink.json` overrides the light-mode values of `GlassInk` in `app/Sources/OpenLookAway/Style.swift`. Omit any field to keep the production default.
+`ink.json` overrides the light-mode values of `GlassInk` in `app/Sources/OpenLookAway/UI/Style.swift`. Omit any field to keep the production default.
 
 ```json
 {
@@ -70,7 +70,7 @@ Each PNG is `1856 x 1586` pixels (2x Retina) and renders two scenes across four 
 
 ## Fidelity and limits
 
-- Color pipeline: matches `GlassRenderer` in `app/Sources/OpenLookAway/Glass.swift` (`bgra8Unorm` render target, Display P3 `CGColorSpace`, `rgba8Unorm` mipmapped backdrop and label textures, premultiplied source-over blending).
+- Color pipeline: matches `GlassRenderer` in `app/Sources/OpenLookAway/Glass/Glass.swift` (`bgra8Unorm` render target, Display P3 `CGColorSpace`, `rgba8Unorm` mipmapped backdrop and label textures, premultiplied source-over blending).
 - Extra label bindings: `labelFragment` receives the backdrop texture at `texture(1)` and `backRect` at `buffer(5)`. Standard shaders that declare only `texture(0)` ignore those bindings. If a prototype reads `texture(1)` in `labelFragment`, you must add the matching two binding lines in `GlassRenderer.draw` when porting to `Glass.swift`.
 - Run-to-run pixel variance: SwiftUI `ImageRenderer` text and JPEG antialiasing can vary by up to `3/255` on fewer than `0.2%` of pixels between identical runs. Treat `maxD <= 3` in automated `--mode dark` checks as invariant.
 - Sandbox split: keep compilation (`glass-preview.sh build`) inside the sandbox and run only `/tmp/openlookaway-verify/glass-preview` unsandboxed when Metal requires host GPU access.
