@@ -262,7 +262,10 @@ final class SDFGlassCanvas {
         if handlesRipples, let host = rippleHost {
             let activeRipples = scene.ripples.filter { $0.progress > 0 && $0.progress < 1 }
             while ripples.count < activeRipples.count {
-                guard let rig = SDFRippleRig(scale: scale) else { break }
+                // A fullscreen app can hand its video or game straight to the display, where no backdrop can
+                // read it. The refraction passes would then copy black over the ripple's whole square, so over
+                // a fullscreen app the ripple only lights its crest.
+                guard let rig = SDFRippleRig(scale: scale, refracts: !System.frontAppIsFullscreen()) else { break }
                 rig.attach(to: host, below: layer)
                 ripples.append(rig)
             }
@@ -324,12 +327,12 @@ private final class SDFRippleRig {
     private let passes: [CALayer]
     private let sheen = CALayer()
 
-    init?(scale: CGFloat) {
+    init?(scale: CGFloat, refracts: Bool) {
         let groupID = "olaRipple-\(UUID().uuidString)"
         let mapImg = CoreAnimationSPI.rippleMapImage
         var built: [CALayer] = []
 
-        for channel in 0..<3 {
+        for channel in 0..<(refracts ? 3 : 0) {
             guard let bd = CoreAnimationSPI.makeLayer("CABackdropLayer"),
                   let dm = CoreAnimationSPI.makeFilter("displacementMap"),
                   let cm = CoreAnimationSPI.makeFilter("colorMatrix") else {
