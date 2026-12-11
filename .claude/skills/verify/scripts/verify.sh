@@ -42,7 +42,7 @@ ssh_guest() {
 guest() {
   vm_up
   ssh_guest "mkdir -p $WORK && ln -sfn '/Volumes/My Shared Files/evidence' $EVIDENCE && cd '$GUEST_ROOT' &&
-    export VERIFY_GUEST=1 ${VERIFY_DIRECT:+VERIFY_DIRECT=1} && $*"
+    export VERIFY_GUEST=1 ${VERIFY_DIRECT:+VERIFY_DIRECT=1} ${VERIFY_BACKGROUND:+VERIFY_BACKGROUND=1} && $*"
 }
 
 # Converges the VM to: exists, running with our shares and a VNC server, logged in at full size, Screen Recording
@@ -65,7 +65,7 @@ vm_up() {
   if [ -z "$running" ]; then
     tart set "$VM" --display ${SCREEN_W}x${SCREEN_H}pt
     rm -f "$WORK/vnc-url"
-    nohup tart run "$VM" --no-graphics --vnc-experimental \
+    nohup tart run "$VM" --no-graphics --no-audio --vnc-experimental \
       --dir=repo:"$ROOT":ro --dir=evidence:"$EVIDENCE" > "$WORK/vm.log" 2>&1 &
     for _ in $(seq 60); do grep -o 'vnc://[^ ]*' "$WORK/vm.log" > "$WORK/vnc-url" && break; sleep 1; done
     [ -s "$WORK/vnc-url" ] || { cat "$WORK/vm.log" >&2; exit 1; }
@@ -132,6 +132,8 @@ case "$cmd" in
     # VERIFY_DIRECT=1 runs the executable from the ssh session, so it inherits ssh's Screen Recording grant
     # (the reminder ripple needs it). `open` would make the copy ask for its own.
     if [ -n "${VERIFY_DIRECT:-}" ]; then nohup "$APP/Contents/MacOS/$EXE" "${args[@]}" >"$WORK/app.log" 2>&1 &
+    # VERIFY_BACKGROUND=1 leaves the frontmost app in front, as when a reminder fires over a fullscreen video.
+    elif [ -n "${VERIFY_BACKGROUND:-}" ]; then open -g -n "$APP" --args "${args[@]}"
     else open -n "$APP" --args "${args[@]}"; fi
     for _ in $(seq 20); do [ -n "$(pids)" ] && break; sleep 0.5; done
     sleep 3; echo "pid $(pids)" ;;
