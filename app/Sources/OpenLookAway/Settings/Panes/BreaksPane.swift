@@ -7,14 +7,6 @@ enum BreakTab: String, CaseIterable {
 
 struct BreaksPane: View {
     @AppStorage("breaksTab") private var tab = BreakTab.schedule
-    @AppStorage(Key.workMinutes) private var workMinutes = 20
-    @AppStorage(Key.breakSeconds) private var breakSeconds = 20
-    @AppStorage(Key.longBreakEvery) private var longBreakEvery = 3
-    @AppStorage(Key.longBreakMinutes) private var longBreakMinutes = 5
-    @AppStorage(Key.breakMode) private var mode = 0
-    @AppStorage(Key.snoozesPerDay) private var snoozes = 3
-    @AppStorage(Key.exercise) private var exercise = false
-    @AppStorage(Key.exerciseName) private var exerciseName = "pull-ups"
     @AppStorage(Key.customMessages) private var messages = ""
     @Environment(\.colorScheme) private var systemScheme
     /// Which appearance profile the Look tab edits and the miniature shows; nil follows macOS until picked.
@@ -68,9 +60,10 @@ struct BreaksPane: View {
                     }
                 }
             VStack(alignment: .leading, spacing: 4) {
-                Text(cadence).font(.headline)
-                Text(longBreaks).font(.subheadline).foregroundStyle(.secondary)
-                Text(rules).font(.subheadline).foregroundStyle(.secondary)
+                Text("Customise the break screen").font(.headline)
+                Text("Changes are rendered live")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
                 Button(action: preview) { Label("Preview Break", systemImage: "play.fill") }
                     .buttonStyle(.bordered)
                     .padding(.top, 6)
@@ -86,19 +79,6 @@ struct BreaksPane: View {
         let trimmed = messages.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         if trimmed.indices.contains(shown), !trimmed[shown].isEmpty { return trimmed[shown] }
         return trimmed.first { !$0.isEmpty }
-    }
-
-    private var cadence: String {
-        exercise ? "\(exerciseName.isEmpty ? "Exercise" : exerciseName.capitalized) every \(workMinutes) min"
-            : "Every \(workMinutes) min for \(breakLength(breakSeconds))"
-    }
-
-    private var longBreaks: String {
-        longBreakEvery == 0 ? "No long breaks" : "Long break every \(ordinal(longBreakEvery)) · \(longBreakMinutes) min"
-    }
-
-    private var rules: String {
-        "\(["Casual", "Balanced", "Hardcore"][min(max(mode, 0), 2)]) · \(snoozes) snooze\(snoozes == 1 ? "" : "s") a day"
     }
 }
 
